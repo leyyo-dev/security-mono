@@ -107,3 +107,14 @@ export {
   type GateQuestion,
   type Gates,
 } from './gates.ts';
+export {
+  Boundary,
+  Classification,
+  Contains,
+  Owner,
+  Parent,
+  recordMarking,
+  type RecordMarkers,
+  type RecordMarking,
+  type RecordRef,
+} from './record-markers.ts';

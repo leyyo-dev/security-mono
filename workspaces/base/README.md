@@ -123,6 +123,17 @@ the first closed one. A grant may carry gates too: the product's evaluator asks
 reads the call (claims, permissions, what an enricher loaded). An unknown gate is a
 `DeveloperError` (`leyyo.security.gate.unknown`), at start for `@Gate`, when asked for a grant.
 
+## Record markers
+
+Metadata of record classes, for the record checks and list filters a product provides (see
+`@AuthorizeQuery` / `@AuthorizeRecord`): `@Owner()` (the owner, never denied), `@Parent()` (the
+parent record), `@Classification()` (compared with the clearance), `@Boundary('location')` (a
+business object of a model; a fact of the record, never an actor) on fields, and
+`@Contains(Task)` (or `@Contains(() => Task)`) on a class that may be the parent of other
+records. `recordMarking.of(Project)` gives the fields by marker, with those of parent classes; a
+marker on two fields (or a boundary model twice) is a `DeveloperError`
+(`leyyo.security.record.marker-twice`).
+
 ## Facets
 
 A field marked `@Facet('salary')` is decided by data, not by rules in code: `facetResolution` asks
