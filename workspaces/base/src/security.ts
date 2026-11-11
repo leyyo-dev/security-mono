@@ -1,0 +1,202 @@
+/**
+ * Security middleware: the mechanism only. What a token is, how it is verified and where
+ * permissions come from are plugged in centrally as callbacks
+ * (`registry.get(Authenticate).setCallback(...)`), e.g. by a JWT or IAM package. All of them are
+ * checks that run before the input pipeline, in a fixed order (`after`): authentication, then
+ * the claim checks, then loading permissions, then the permission, role and group rules (a rule
+ * waits only for what it reads).
+ */
+
+import {
+  AUTH_CLAIMS,
+  builtin,
+  defineCheck,
+  DeveloperError,
+  ForbiddenError,
+  GROUPS,
+  PERMISSIONS,
+  ROLES,
+  UnauthorizedError,
+  type CheckFailure,
+  type HandlerContext,
+} from '@leyyo/core';
+
+/**
+ * Contexts with a caller: incoming work that can carry credentials.
+ * @internal
+ */
+export const SECURED_CONTEXTS = ['http', 'graphql', 'ws', 'event'];
+
+const UNAUTHENTICATED: CheckFailure = UnauthorizedError;
+/** @internal */
+export const FORBIDDEN: CheckFailure = ForbiddenError;
+
+/** Refuses an empty value list: `@HasPermission()` means nothing. */
+function nonEmpty(name: string) {
+  return (values: readonly string[]): void => {
+    if (values.length === 0) {
+      throw new DeveloperError(
+        'leyyo.security.auth.no-values',
+        `@${name} needs at least one value`,
+        {
+          decorator: name,
+          hint: 'The decorator checks the caller against the values it lists; with none it would refuse or allow everyone.',
+          fix: `List the accepted values, at least one: @${name}('first') or @${name}('first', 'second').`,
+        },
+      );
+    }
+  };
+}
+
+function claimValues(ctx: HandlerContext, claim: string): readonly string[] {
+  const value = ctx.find(AUTH_CLAIMS)?.[claim];
+  if (typeof value === 'string') {
+    return claim === 'scope' ? value.split(' ').filter((v) => v !== '') : [value];
+  }
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+const anyOf = (have: readonly string[], wanted: readonly string[]): boolean =>
+  wanted.some((w) => have.includes(w));
+
+const authenticateDef = builtin('leyyo.security.Authenticate', () =>
+  defineCheck({
+    fqn: 'leyyo.security.Authenticate',
+    contexts: SECURED_CONTEXTS,
+    tags: ['security'],
+    failure: UNAUTHENTICATED,
+  }),
+);
+/**
+ * Reads and verifies the caller's credentials (e.g. a JWT) and writes its claims to
+ * `AUTH_CLAIMS`; `false` answers 401. Its callback must be set by the application.
+ */
+export const Authenticate = authenticateDef.factory(() => authenticateDef.decorate());
+
+const apiKeyDef = builtin('leyyo.security.ApiKey', () =>
+  defineCheck({
+    fqn: 'leyyo.security.ApiKey',
+    contexts: SECURED_CONTEXTS,
+    tags: ['security'],
+    failure: UNAUTHENTICATED,
+  }),
+);
+/** Verifies an API key; `false` answers 401. Its callback must be set by the application. */
+export const ApiKey = apiKeyDef.factory(() => apiKeyDef.decorate());
+
+const checkIssuerDef = builtin('leyyo.security.CheckIssuer', () =>
+  defineCheck<readonly string[]>({
+    fqn: 'leyyo.security.CheckIssuer',
+    contexts: SECURED_CONTEXTS,
+    tags: ['security'],
+    after: [Authenticate],
+    failure: UNAUTHENTICATED,
+    validate: nonEmpty('CheckIssuer'),
+    defaultCallback: (ctx: HandlerContext, issuers: readonly string[]) =>
+      anyOf(claimValues(ctx, 'iss'), issuers),
+  }),
+);
+/** The `iss` claim must be one of the issuers; 401 otherwise. */
+export const CheckIssuer = checkIssuerDef.factory((...issuers: string[]) =>
+  checkIssuerDef.decorate(issuers),
+);
+
+const checkAudienceDef = builtin('leyyo.security.CheckAudience', () =>
+  defineCheck<readonly string[]>({
+    fqn: 'leyyo.security.CheckAudience',
+    contexts: SECURED_CONTEXTS,
+    tags: ['security'],
+    after: [Authenticate],
+    failure: UNAUTHENTICATED,
+    validate: nonEmpty('CheckAudience'),
+    defaultCallback: (ctx: HandlerContext, audiences: readonly string[]) =>
+      anyOf(claimValues(ctx, 'aud'), audiences),
+  }),
+);
+/** The `aud` claim (a string or a list) must contain one of the audiences; 401 otherwise. */
+export const CheckAudience = checkAudienceDef.factory((...audiences: string[]) =>
+  checkAudienceDef.decorate(audiences),
+);
+
+const requireScopeDef = builtin('leyyo.security.RequireScope', () =>
+  defineCheck<readonly string[]>({
+    fqn: 'leyyo.security.RequireScope',
+    contexts: SECURED_CONTEXTS,
+    tags: ['security'],
+    repeat: 'multiple',
+    after: [Authenticate],
+    failure: FORBIDDEN,
+    validate: nonEmpty('RequireScope'),
+    defaultCallback: (ctx: HandlerContext, scopes: readonly string[]) =>
+      anyOf([...claimValues(ctx, 'scope'), ...claimValues(ctx, 'scp')], scopes),
+  }),
+);
+/**
+ * One of the OAuth2 scopes (`scope` claim, space separated, or `scp` list) must be granted;
+ * stacked decorators must all pass. 403 otherwise.
+ */
+export const RequireScope = requireScopeDef.factory((...scopes: string[]) =>
+  requireScopeDef.decorate(scopes),
+);
+
+const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
+  defineCheck({
+    fqn: 'leyyo.security.LoadPermissions',
+    contexts: SECURED_CONTEXTS,
+    tags: ['security'],
+    after: [Authenticate],
+    failure: FORBIDDEN,
+  }),
+);
+/**
+ * Loads what IAM grants the caller into `PERMISSIONS` and `ROLES`;
+ * `false` answers 403, a thrown error (IAM down) passes as it is. Its callback must be set by the
+ * application and should cache.
+ */
+export const LoadPermissions = loadPermissionsDef.factory(() => loadPermissionsDef.decorate());
+
+function listRule(
+  name: string,
+  list: typeof PERMISSIONS,
+  isDeny: boolean,
+  after: typeof Authenticate,
+) {
+  const def = builtin(`leyyo.security.${name}`, () =>
+    defineCheck<readonly string[]>({
+      fqn: `leyyo.security.${name}`,
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      repeat: 'multiple',
+      after: [after],
+      failure: FORBIDDEN,
+      validate: nonEmpty(name),
+      defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
+        const matches = anyOf(ctx.find(list) ?? [], values);
+        return isDeny ? !matches : matches;
+      },
+    }),
+  );
+  return def.factory((...values: string[]) => def.decorate(values));
+}
+
+/**
+ * One of the permissions is needed (or); stacked decorators must all pass (and). 403 otherwise.
+ * Scopes add up: class and method rules both apply.
+ */
+export const HasPermission = listRule('HasPermission', PERMISSIONS, false, LoadPermissions);
+/** None of the permissions may be held; a deny always wins. 403 otherwise. */
+export const DenyPermission = listRule('DenyPermission', PERMISSIONS, true, LoadPermissions);
+/**
+ * One of the IAM roles is needed (or); stacked decorators must all pass (and). 403 otherwise.
+ * Prefer `@HasPermission`: a role is only a bundle of permissions.
+ */
+export const HasRole = listRule('HasRole', ROLES, false, LoadPermissions);
+/** None of the IAM roles may be held; a deny always wins. 403 otherwise. */
+export const DenyRole = listRule('DenyRole', ROLES, true, LoadPermissions);
+/**
+ * One of the user groups is needed (or); stacked decorators must all pass (and). 403 otherwise.
+ * Groups come with the permissions (`@LoadPermissions`), never from the token by default.
+ */
+export const HasGroup = listRule('HasGroup', GROUPS, false, LoadPermissions);
+/** None of the user groups may be held; a deny always wins. 403 otherwise. */
+export const DenyGroup = listRule('DenyGroup', GROUPS, true, LoadPermissions);

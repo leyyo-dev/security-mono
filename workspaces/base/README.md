@@ -17,3 +17,37 @@
 # @leyyo/security
 
 Security of the Leyyo platform for Node.js: the security area and its providers, authentication schemes and the JWT scheme
+The security of a Leyyo service: the security decorators, record policies and field rules. The
+values of the caller (`AUTH_CLAIMS`, `PERMISSIONS`, `ROLES`, `GROUPS`, ...) and the hooks other
+packages ask (`permissionCheck`, `fieldGuard`) stay in `@leyyo/core`; this package fills them.
+
+## Setup
+
+```bash
+npm install @leyyo/core @leyyo/security
+```
+
+Once at startup, before handlers are compiled:
+
+```ts
+import { securityHooks } from '@leyyo/security';
+
+securityHooks.install(); // fieldGuard and permissionCheck of leyyo/core answer from here
+```
+
+The callbacks of `@Authenticate` (e.g. `@leyyo/security-jwt`) and `@LoadPermissions` (the IAM
+package) are set by their packages.
+
+## Decorators
+
+| Kind           | Decorators                                                                                                  |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Authentication | `@Authenticate`, `@ApiKey`, `@CheckIssuer`, `@CheckAudience`, `@RequireScope`                               |
+| Permissions    | `@LoadPermissions`, `@HasPermission`, `@DenyPermission`, `@HasRole`, `@DenyRole`, `@HasGroup`, `@DenyGroup` |
+| Records        | `@Policy`, `@Allow`, `@Deny`, `@LoadSubject`, `@Authorize`                                                  |
+| Fields         | `@CanView`, `@CanSet`, `@CanUpdate`, `@CanClear`, `@DenyView`, `@DenySet`, `@DenyUpdate`, `@DenyClear`      |
+| Open           | `@Public` (re-exported from leyyo/core)                                                                     |
+
+User groups come with the permissions (`@LoadPermissions`), never from the token by default, so
+the group rules run after loading them. `permissionCheck.has(action, resource)` answers from the
+permissions of the call, named `<resource>:<action>` or `glo:<action>`.

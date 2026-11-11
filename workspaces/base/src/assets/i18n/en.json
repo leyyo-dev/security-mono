@@ -1,0 +1,6 @@
+{
+  "leyyo.security.error": {
+    "FieldAccessDeniedError": "Not allowed to change {{fields}}",
+    "PolicyDeniedError": "Not allowed to {{action}}"
+  }
+}

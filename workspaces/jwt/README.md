@@ -38,15 +38,15 @@
 
 # @leyyo/security-jwt
 
-Verifies the JWT of the caller for `@Authenticate` of leyyo/core, with `jose` (re-exported as
-`jose`). The security decorators of leyyo/core (`@Authenticate`, `@CheckIssuer`,
-`@CheckAudience`, `@RequireScope`, `@HasGroup`, ...) stay as they are; this package only gives
-`@Authenticate` its callback.
+Verifies the JWT of the caller for `@Authenticate` of `@leyyo/security`, with `jose`
+(re-exported as `jose`). The security decorators (`@Authenticate`, `@CheckIssuer`,
+`@CheckAudience`, `@RequireScope`, `@HasGroup`, ...) come from `@leyyo/security`; this package
+only gives `@Authenticate` its callback.
 
 ## Setup
 
 ```bash
-npm install @leyyo/core @leyyo/server @leyyo/caller @leyyo/security-jwt
+npm install @leyyo/core @leyyo/server @leyyo/caller @leyyo/security @leyyo/security-jwt
 ```
 
 Once at startup, before handlers are compiled; nothing is set on import:
@@ -62,7 +62,7 @@ jwtAuth.install();
 @Authenticate()
 class OrderController {
   @Get('/orders')
-  @HasGroup('sales')
+  @HasPermission('orders:see')
   list(): Order[] {
     caller.userId; // the `sub` claim, personal data: masked in logs
   }
@@ -71,14 +71,16 @@ class OrderController {
 
 A call with a verified `Authorization: Bearer <token>` gets:
 
-| Where              | What                                                        |
-| ------------------ | ----------------------------------------------------------- |
-| `AUTH_CLAIMS`      | every claim of the token                                    |
-| `GROUPS`           | the groups claim (`groups`), for `@HasGroup` / `@DenyGroup` |
-| `caller.userId`    | `sub`                                                       |
-| `caller.clientId`  | `azp`, else `client_id`                                     |
-| `caller.sessionId` | `sid`                                                       |
-| `caller.actorId`   | `act.sub` (RFC 8693): who acts for the user, personal data  |
+| Where              | What                                                       |
+| ------------------ | ---------------------------------------------------------- |
+| `AUTH_SCHEME`      | `jwt`                                                      |
+| `AUTH_CLAIMS`      | every claim of the token                                   |
+| `AUTH_TOKEN`       | the token itself, to pass it on; a secret                  |
+| `GROUPS`           | only when `SECURITY_JWT_GROUPS_CLAIM` names a claim        |
+| `caller.userId`    | `sub`                                                      |
+| `caller.clientId`  | `azp`, else `client_id`                                    |
+| `caller.sessionId` | `sid`                                                      |
+| `caller.actorId`   | `act.sub` (RFC 8693): who acts for the user, personal data |
 
 A call without the header gets 401. A token that cannot be accepted fails the call with its own
 error, all 401: `TokenExpiredError` (the front end refreshes and calls again) or
@@ -106,7 +108,7 @@ Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for H
 | `SECURITY_JWT_ALLOWED_CLIENTS`         | empty           | accepted `azp` / `client_id`; empty: any                                                                                 |
 | `SECURITY_JWT_ALGORITHMS`              | empty           | accepted algorithms (`RS256;ES256`)                                                                                      |
 | `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp` and `nbf`                                                                             |
-| `SECURITY_JWT_GROUPS_CLAIM`            | `groups`        | the claim of the user groups                                                                                             |
+| `SECURITY_JWT_GROUPS_CLAIM`            | empty           | the claim of the user groups; empty: groups come with the permissions (`@LoadPermissions`)                               |
 
 In code: `jwtAuth.settings.configure({ issuers: ['https://id.leyyo.net'] })`; code wins over the
 environment. `jwtAuth.verify(token)` verifies a token outside a call too.

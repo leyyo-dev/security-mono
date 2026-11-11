@@ -32,6 +32,9 @@ export class JwtAuthConfig {
   @Field('List<text>') algorithms: string[] = [];
   /** Clock difference allowed for `exp` and `nbf`. */
   @Field('integer') clockToleranceSeconds = 5;
-  /** The claim of the user groups (`GROUPS` of leyyo/core). */
-  @Field('text') groupsClaim = 'groups';
+  /**
+   * The claim of the user groups written to `GROUPS` of leyyo/core; empty by default, since the
+   * groups come with the permissions (`@LoadPermissions`).
+   */
+  @Field('string') groupsClaim = '';
 }

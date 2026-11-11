@@ -1,0 +1,458 @@
+import {
+  builtin,
+  callScope,
+  container as globalContainer,
+  defineCheck,
+  defineInterceptor,
+  DeveloperError,
+  ErrorDef,
+  ForbiddenError,
+  logger,
+  nameOf,
+  registry,
+  setupError,
+  token,
+  type AnyClass,
+  type Container,
+  type DecoratorDef,
+  type HandlerContext,
+} from '@leyyo/core';
+import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
+
+/**
+ * Record-level authorization. The security checks answer "may the caller call this endpoint";
+ * a policy answers "may the caller do this action on this record". A policy is a class of rule
+ * methods for one record class:
+ *
+ * ```ts
+ * @Policy(Order)
+ * class OrderPolicy {
+ *   @Allow('read', 'update')
+ *   owner(order: Order, subject: PolicySubject): boolean {
+ *     return order.ownerId === subject.userId;
+ *   }
+ *
+ *   @Deny('update')
+ *   closed(order: Order): boolean {
+ *     return order.status === 'closed';
+ *   }
+ * }
+ * ```
+ *
+ * A deny that matches always wins; otherwise one matching allow is enough; without one the
+ * action is denied.
+ */
+
+/**
+ * What a policy knows about the caller. Applications add their fields by module augmentation:
+ * `declare module '@leyyo/security' { interface PolicySubject { userId: string } }`. Facts of the
+ * environment (the time, the country of the IP) belong here too, so rules only read their
+ * arguments.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- applications extend it by module augmentation
+export interface PolicySubject {}
+
+/** The caller as policies see it, written by `@LoadSubject`'s callback. */
+export const SUBJECT = token<PolicySubject>('leyyo.security.PolicySubject');
+
+/** Rules of a policy for one kind of record: `policy.for(Order)` or `policy` itself. */
+export interface PolicyView<R> {
+  /**
+   * Whether the subject may do the action on the record. Without a subject, the subject of the
+   * active call is used.
+   * @throws {DeveloperError} `leyyo.core.policy.missing`, `leyyo.core.policy.no-subject`.
+   */
+  can(action: string, record: R, subject?: PolicySubject): Promise<boolean>;
+  /**
+   * Like `can`, but throws when the action is denied.
+   * @throws {PolicyDeniedError} 403 when the action is denied.
+   */
+  authorize(action: string, record: R, subject?: PolicySubject): Promise<void>;
+  /** The records the subject may do the action on, in their order. */
+  filter<T extends R>(action: string, records: readonly T[], subject?: PolicySubject): Promise<T[]>;
+}
+
+/** The caller may not do the action on the record. */
+@ErrorDef({
+  message: 'Not allowed to {{action}}',
+  status: 403,
+  group: 'security',
+  fqn: 'leyyo.security.PolicyDeniedError',
+})
+export class PolicyDeniedError extends ForbiddenError {}
+
+const policyDef = builtin('leyyo.security.Policy', () =>
+  registry.define<AnyClass>({
+    fqn: 'leyyo.security.Policy',
+    targets: ['class'],
+    inherit: 'none',
+    category: 'policy',
+    tags: ['security'],
+    validate: (record) => {
+      if (typeof (record as unknown) !== 'function') {
+        throw new DeveloperError(
+          'leyyo.security.policy.no-record',
+          '@Policy needs a record class',
+          {
+            hint: 'A policy is found by the class of the record it checks, so @Policy names that class.',
+            fix: 'Pass the record class: @Policy(Order) class OrderPolicy { ... }',
+          },
+        );
+      }
+    },
+  }),
+);
+
+/**
+ * Marks the class as the policy of a record class; it is injectable, so rules can use services.
+ * A policy also covers subclasses of its record class that have no policy of their own.
+ */
+export const Policy = policyDef.factory((record: AnyClass) => policyDef.decorate(record));
+
+/** The policy class of each record class, kept as `@Policy` is applied (also later, lazily). */
+const policies = new Map<AnyClass, AnyClass>();
+registry.onApply(policyDef, ({ entry, owner }) => {
+  if (owner === undefined) {
+    return;
+  }
+  const record = entry.options;
+  const known = policies.get(record);
+  if (known !== undefined && known !== owner) {
+    throw setupError(
+      'leyyo.security.policy.duplicate',
+      `${nameOf(record)} has more than one policy`,
+      {
+        record: nameOf(record),
+        policies: [nameOf(known), nameOf(owner)],
+        hint: 'The engine finds the one policy of a record class; two would leave it unclear whose rules apply.',
+        fix: `Merge the rules of ${nameOf(owner)} into ${nameOf(known)}, or point one of them at a subclass of ${nameOf(record)}.`,
+      },
+    );
+  }
+  policies.set(record, owner);
+});
+
+function ruleDef(name: 'Allow' | 'Deny'): DecoratorDef<readonly string[]> {
+  return builtin(`leyyo.security.${name}`, () =>
+    registry.define<readonly string[]>({
+      fqn: `leyyo.security.${name}`,
+      targets: ['method'],
+      repeat: 'multiple',
+      inherit: 'inherit',
+      category: 'policy',
+      tags: ['security'],
+      requiresClass: [policyDef],
+      validate: (actions) => {
+        if (actions.length === 0) {
+          throw new DeveloperError(
+            'leyyo.security.policy.no-actions',
+            `@${name} needs at least one action`,
+            {
+              decorator: name,
+              hint: `A rule runs for the actions its @${name} lists; with none it would never run.`,
+              fix: `List the actions: @${name}('read') or @${name}('read', 'update').`,
+            },
+          );
+        }
+      },
+    }),
+  );
+}
+
+const allowDef = ruleDef('Allow');
+const denyDef = ruleDef('Deny');
+
+/**
+ * A rule that allows the actions: `(record, subject) => boolean | Promise<boolean>`. One allow
+ * that returns `true` is enough, unless a deny matches.
+ */
+export const Allow = allowDef.factory((...actions: string[]) => allowDef.decorate(actions));
+/** A rule that denies the actions when it returns `true`; a deny always wins. */
+export const Deny = denyDef.factory((...actions: string[]) => denyDef.decorate(actions));
+
+const log = () => logger.named('leyyo.security.Policy');
+
+/** The outcome of the rules of a policy for one action. */
+interface Decision {
+  readonly allowed: boolean;
+  /** The rule method that decided; none when no rule matched. */
+  readonly rule: string | undefined;
+}
+
+/**
+ * Finds the policy of a record and runs its rules. Policy instances come from the container,
+ * the global one by default.
+ */
+export class PolicyEngine implements PolicyView<object> {
+  private readonly _container: () => Container;
+
+  /** Takes where policy instances come from; the global container by default. */
+  constructor(containerOf: () => Container = () => globalContainer) {
+    this._container = containerOf;
+  }
+
+  can(action: string, record: object, subject?: PolicySubject): Promise<boolean> {
+    return this._can(this._recordClassOf(record), action, record, subject);
+  }
+
+  authorize(action: string, record: object, subject?: PolicySubject): Promise<void> {
+    return this._authorize(this._recordClassOf(record), action, record, subject);
+  }
+
+  filter<T extends object>(
+    action: string,
+    records: readonly T[],
+    subject?: PolicySubject,
+  ): Promise<T[]> {
+    return this._filter(records, (r) => this.can(action, r, subject));
+  }
+
+  /**
+   * The rules for records of the class, also for plain objects of its shape (e.g. rows of a
+   * query): `policy.for(Order).can('read', row)`.
+   */
+  for<R>(recordClass: abstract new (...args: never[]) => R): PolicyView<R> {
+    return {
+      can: (action, record, subject) => this._can(recordClass, action, record, subject),
+      authorize: (action, record, subject) => this._authorize(recordClass, action, record, subject),
+      filter: (action, records, subject) =>
+        this._filter(records, (r) => this._can(recordClass, action, r, subject)),
+    };
+  }
+
+  /**
+   * The policy class of a record class: its own, or the nearest parent record class's. Read on
+   * every call, so a policy loaded later (a subclass's) is seen at once.
+   * @throws {DeveloperError} `leyyo.core.policy.missing`.
+   */
+  policyOf(recordClass: AnyClass): AnyClass {
+    for (let cls: unknown = recordClass; typeof cls === 'function';) {
+      const policyClass = policies.get(cls as AnyClass);
+      if (policyClass !== undefined) {
+        return policyClass;
+      }
+      cls = Object.getPrototypeOf(cls);
+    }
+    throw new DeveloperError(
+      'leyyo.security.policy.missing',
+      `${nameOf(recordClass)} has no policy; plain objects need policy.for(RecordClass)`,
+      {
+        record: nameOf(recordClass),
+        hint: 'The engine finds a policy by the class of the record (or a parent class); plain objects have none.',
+        fix: `Define @Policy(${nameOf(recordClass)}) class ...Policy { @Allow('read') ... }; for plain rows use policy.for(RecordClass).can(...) or @Authorize(action, { record: RecordClass }).`,
+      },
+    );
+  }
+
+  private _recordClassOf(record: unknown): AnyClass {
+    if (typeof record !== 'object' || record === null) {
+      throw new DeveloperError(
+        'leyyo.security.policy.not-a-record',
+        'A policy checks objects only',
+        {
+          type: record === null ? 'null' : typeof record,
+          hint: 'A policy decides on records, which are objects; a handler or caller passed something else.',
+          fix: 'Pass the record object itself (not its id), or leave @Authorize off handlers that do not return records.',
+        },
+      );
+    }
+    return (record as { constructor: AnyClass }).constructor;
+  }
+
+  private async _can(
+    recordClass: AnyClass,
+    action: string,
+    record: unknown,
+    subject: PolicySubject | undefined,
+  ): Promise<boolean> {
+    const policyClass = this.policyOf(recordClass);
+    const decision = await this._decide(policyClass, action, record, this._subjectOf(subject));
+    log().debug('policy decision', () => ({
+      action,
+      policy: nameOf(policyClass),
+      allowed: decision.allowed,
+      ...(decision.rule === undefined ? {} : { rule: decision.rule }),
+    }));
+    return decision.allowed;
+  }
+
+  private async _authorize(
+    recordClass: AnyClass,
+    action: string,
+    record: unknown,
+    subject: PolicySubject | undefined,
+  ): Promise<void> {
+    if (await this._can(recordClass, action, record, subject)) {
+      return;
+    }
+    const policy = nameOf(this.policyOf(recordClass));
+    log().tagged('security').info('access denied', { action, policy });
+    throw new PolicyDeniedError({ action, policy });
+  }
+
+  private async _filter<T>(
+    records: readonly T[],
+    can: (record: T) => Promise<boolean>,
+  ): Promise<T[]> {
+    const allowed = await Promise.all(records.map(can));
+    return records.filter((_r, index) => allowed[index] === true);
+  }
+
+  private _subjectOf(subject: PolicySubject | undefined): PolicySubject {
+    if (subject !== undefined) {
+      return subject;
+    }
+    const scope = callScope();
+    const current = scope?.isActive === true ? scope.find(SUBJECT) : undefined;
+    if (current === undefined) {
+      throw new DeveloperError(
+        'leyyo.security.policy.no-subject',
+        'No policy subject: pass one or load it with @LoadSubject',
+        {
+          hint: 'Rules decide for a subject; without one given, the engine reads SUBJECT of the active call, which was not set.',
+          fix: 'Pass the subject: policy.can(action, record, subject), or put @LoadSubject() on the API and set its callback:\nregistry.get(LoadSubject).setCallback((ctx) => { ctx.set(SUBJECT, { ... }); return true; });',
+        },
+      );
+    }
+    return current;
+  }
+
+  private async _decide(
+    policyClass: AnyClass,
+    action: string,
+    record: unknown,
+    subject: PolicySubject,
+  ): Promise<Decision> {
+    const instance = this._container().get(policyClass) as Record<string, unknown>;
+    const rules = (def: DecoratorDef<readonly string[]>): string[] =>
+      registry
+        .decoratorsOf(policyClass, { def })
+        .flatMap((e) =>
+          e.member !== undefined && (e.options as readonly string[]).includes(action)
+            ? [e.member]
+            : [],
+        );
+    for (const rule of new Set(rules(denyDef))) {
+      if (await this._run(policyClass, instance, rule, record, subject)) {
+        return { allowed: false, rule };
+      }
+    }
+    for (const rule of new Set(rules(allowDef))) {
+      if (await this._run(policyClass, instance, rule, record, subject)) {
+        return { allowed: true, rule };
+      }
+    }
+    return { allowed: false, rule: undefined };
+  }
+
+  private async _run(
+    policyClass: AnyClass,
+    instance: Record<string, unknown>,
+    rule: string,
+    record: unknown,
+    subject: PolicySubject,
+  ): Promise<boolean> {
+    const method = instance[rule];
+    const result: unknown =
+      typeof method === 'function'
+        ? await (method as (r: unknown, s: PolicySubject) => unknown).call(
+            instance,
+            record,
+            subject,
+          )
+        : undefined;
+    if (typeof result !== 'boolean') {
+      throw new DeveloperError(
+        'leyyo.security.policy.not-boolean',
+        `Rule ${nameOf(policyClass)}.${rule} must return a boolean`,
+        {
+          policy: nameOf(policyClass),
+          rule,
+          hint: 'A rule answers yes or no; any other value (undefined from a missing return) would be read as a decision.',
+          fix: `Return true or false from ${nameOf(policyClass)}.${rule} on every path (or a Promise<boolean>).`,
+        },
+      );
+    }
+    return result;
+  }
+}
+
+/** The policy engine of the process. */
+export const policy = new PolicyEngine();
+
+const loadSubjectDef = builtin('leyyo.security.LoadSubject', () =>
+  defineCheck({
+    fqn: 'leyyo.security.LoadSubject',
+    contexts: SECURED_CONTEXTS,
+    tags: ['security'],
+    after: [Authenticate, LoadPermissions],
+    failure: FORBIDDEN,
+  }),
+);
+/**
+ * Builds the caller as policies see it and writes it to `SUBJECT`, once per call; `false`
+ * answers 403. Its callback must be set by the application.
+ */
+export const LoadSubject = loadSubjectDef.factory(() => loadSubjectDef.decorate());
+
+/** Options of `@Authorize`. */
+export interface AuthorizeOptions {
+  /**
+   * A list result: `filter` (default) drops the records the caller may not see, `deny` answers
+   * 403 when one of them is denied.
+   */
+  readonly list?: 'filter' | 'deny';
+  /** The record class, when the handler returns plain objects. */
+  readonly record?: AnyClass;
+}
+
+interface AuthorizeSpec extends AuthorizeOptions {
+  readonly action: string;
+}
+
+const authorizeDef = builtin('leyyo.security.Authorize', () =>
+  defineInterceptor<AuthorizeSpec>({
+    fqn: 'leyyo.security.Authorize',
+    contexts: SECURED_CONTEXTS,
+    targets: ['method'],
+    inherit: 'override',
+    tags: ['security'],
+    validate: (spec) => {
+      if (spec.action === '') {
+        throw new DeveloperError('leyyo.security.policy.no-action', '@Authorize needs an action', {
+          hint: "@Authorize checks the handler's result for one action of the record's policy.",
+          fix: "Name the action: @Authorize('read'), or @Authorize('read', { record: Order }) for plain objects.",
+        });
+      }
+    },
+    callback: async (ctx: HandlerContext, spec: AuthorizeSpec, call: () => Promise<unknown>) => {
+      const result = await call();
+      if (result === undefined || result === null) {
+        return result;
+      }
+      // The engine refuses values that are not objects.
+      const view: PolicyView<object> = spec.record === undefined ? policy : policy.for(spec.record);
+      const subject = ctx.find(SUBJECT);
+      if (!Array.isArray(result)) {
+        await view.authorize(spec.action, result, subject);
+        return result;
+      }
+      const records: readonly object[] = result as unknown[] as object[];
+      if ((spec.list ?? 'filter') === 'filter') {
+        return view.filter(spec.action, records, subject);
+      }
+      for (const record of records) {
+        await view.authorize(spec.action, record, subject);
+      }
+      return records;
+    },
+  }),
+);
+
+/**
+ * Checks the handler's result with its policy: a record must be allowed (403 otherwise), a list
+ * is filtered (or denied as a whole with `list: 'deny'`). Needs the subject (`@LoadSubject`).
+ */
+export const Authorize = authorizeDef.factory((action: string, options: AuthorizeOptions = {}) =>
+  authorizeDef.decorate({ ...options, action }),
+);

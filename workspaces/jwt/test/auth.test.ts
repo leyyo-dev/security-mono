@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   asl,
   AUTH_CLAIMS,
-  Authenticate,
+  AUTH_SCHEME,
+  AUTH_TOKEN,
   config,
   DeveloperError,
   GROUPS,
@@ -14,6 +15,7 @@ import {
 } from '@leyyo/core';
 import { HTTP_REQUEST, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
+import { Authenticate } from '@leyyo/security';
 import {
   JwtAuthConfig,
   jose,
@@ -61,6 +63,8 @@ async function authenticate(given: Partial<HttpRequest>): Promise<{
   ok: boolean;
   claims: Readonly<Record<string, unknown>> | undefined;
   groups: readonly string[] | undefined;
+  scheme: string | undefined;
+  token: string | undefined;
   userId: string | undefined;
   clientId: string | undefined;
   sessionId: string | undefined;
@@ -79,6 +83,8 @@ async function authenticate(given: Partial<HttpRequest>): Promise<{
       ok,
       claims: ctx.find(AUTH_CLAIMS),
       groups: ctx.find(GROUPS),
+      scheme: ctx.find(AUTH_SCHEME),
+      token: ctx.find(AUTH_TOKEN),
       userId: caller.userId,
       clientId: caller.clientId,
       sessionId: caller.sessionId,
@@ -196,13 +202,15 @@ describe('[1.3] jwtAuth.verify with a key set', () => {
 });
 
 describe('[1.4] @Authenticate', () => {
-  it('[1.4.1] a verified token writes the claims, the groups and the caller', async () => {
+  it('[1.4.1] a verified token writes the claims, the scheme, the token and the caller', async () => {
     jwtAuth.settings.configure({ secret: SECRET });
     const token = await hs256({ sub: 'u1', azp: 'web', sid: 's1', groups: ['sales', 'hr'] });
     const result = await authenticate({ headers: { authorization: `Bearer ${token}` } });
     expect(result).toMatchObject({
       ok: true,
-      groups: ['sales', 'hr'],
+      scheme: 'jwt',
+      token,
+      groups: undefined,
       userId: 'u1',
       clientId: 'web',
       sessionId: 's1',
@@ -250,5 +258,14 @@ describe('[1.4] @Authenticate', () => {
       ).toBeUndefined();
     }
     expect(caller.fields.find((f) => f.name === 'actorId')?.rule.pii).toBe(true);
+  });
+
+  it('[1.4.7] the groups of the token are written only when their claim is named', async () => {
+    jwtAuth.settings.configure({ secret: SECRET, groupsClaim: 'groups' });
+    const token = await hs256({ sub: 'u1', groups: ['sales', 'hr'] });
+    expect((await authenticate({ headers: { authorization: `Bearer ${token}` } })).groups).toEqual([
+      'sales',
+      'hr',
+    ]);
   });
 });

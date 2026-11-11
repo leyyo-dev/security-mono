@@ -1,6 +1,7 @@
 import {
   AUTH_CLAIMS,
-  Authenticate,
+  AUTH_SCHEME,
+  AUTH_TOKEN,
   DeveloperError,
   GROUPS,
   registry,
@@ -8,12 +9,13 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
+import { Authenticate } from '@leyyo/security';
 import { caller, callerHeaders, CallerSettings } from '@leyyo/caller';
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { JwtAuthConfig } from './config/jwt-auth.config.ts';
 import { TokenExpiredError, TokenInvalidError } from './errors.ts';
 
-/** Verifies the JWT of the caller as the callback of `@Authenticate` of leyyo/core. */
+/** Verifies the JWT of the caller as the callback of `@Authenticate` of `@leyyo/security`. */
 export interface JwtAuth {
   /** Settings in code, over `SECURITY_JWT_*`. */
   readonly settings: CallerSettings<JwtAuthConfig>;
@@ -96,8 +98,13 @@ class JwtAuthImpl implements JwtAuth {
       return false;
     }
     const claims = await this.verify(token);
+    ctx.set(AUTH_SCHEME, 'jwt');
     ctx.set(AUTH_CLAIMS, claims);
-    ctx.set(GROUPS, this._list(claims[settings.groupsClaim]));
+    ctx.set(AUTH_TOKEN, token);
+    // Groups come with the permissions by default; a token's groups only when the claim is named.
+    if (settings.groupsClaim !== '') {
+      ctx.set(GROUPS, this._list(claims[settings.groupsClaim]));
+    }
     const user = this._text(claims.sub);
     const client = this._text(claims['azp']) ?? this._text(claims['client_id']);
     const session = this._text(claims['sid']);
