@@ -46,6 +46,15 @@ export {
 } from './field-access.ts';
 export { securityHooks, type SecurityHooks } from './hooks.ts';
 export {
+  AllowClaim,
+  CheckClaim,
+  ClaimDeniedError,
+  ClaimRequiredError,
+  DenyClaim,
+  RequireClaim,
+  SkipClaim,
+} from './claims.ts';
+export {
   Facet,
   facetResolution,
   type FacetQuestion,

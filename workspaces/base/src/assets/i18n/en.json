@@ -1,5 +1,7 @@
 {
   "leyyo.security.error": {
+    "ClaimDeniedError": "The claim {{claim}} is refused",
+    "ClaimRequiredError": "The claim {{claim}} is not accepted",
     "FieldAccessDeniedError": "Not allowed to change {{fields}}",
     "PolicyDeniedError": "Not allowed to {{action}}"
   }

@@ -64,6 +64,16 @@ class VoucherController {
 The default compares names in `PERMISSIONS`; a product sets its own evaluator once
 (`permissionEvaluation.use((action, resource, scope) => ...)`), reading what it needs from the call.
 
+## Claims
+
+Any claim of the verified credential (`AUTH_CLAIMS`, JWT or another scheme) can be required:
+`@AllowClaim('tier', 'gold', 'platinum')`, `@DenyClaim('env', 'sandbox')`,
+`@RequireClaim('employee_no')`, `@CheckClaim('age', (v) => typeof v === 'number' && v >= 18)`.
+Values are compared strictly; a list claim matches when one element does; dotted names reach
+nested claims; a missing claim fails (`@DenyClaim` passes). Values are OR-ed, decorators AND-ed;
+`@SkipClaim('tier')` cancels the class rule of one claim on a method. The errors are
+`ClaimRequiredError` and `ClaimDeniedError` (403), with the claim name, never its value.
+
 ## Facets
 
 A field marked `@Facet('salary')` is decided by data, not by rules in code: `facetResolution` asks
