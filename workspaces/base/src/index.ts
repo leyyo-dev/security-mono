@@ -1,7 +1,6 @@
 import './guard.ts';
 
 export {
-  ApiKey,
   Authenticate,
   CheckAudience,
   CheckIssuer,
@@ -92,3 +91,10 @@ export {
   TokenNotBoundError,
   type TokenCheckFamily,
 } from './token-rules.ts';
+export {
+  authSchemes,
+  CredentialsInvalidError,
+  MultipleCredentialsError,
+  type AuthScheme,
+  type AuthSchemes,
+} from './auth-schemes.ts';

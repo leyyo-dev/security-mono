@@ -41,7 +41,7 @@
 Verifies the JWT of the caller for `@Authenticate` of `@leyyo/security`, with `jose`
 (re-exported as `jose`). The security decorators (`@Authenticate`, `@CheckIssuer`,
 `@CheckAudience`, `@RequireScope`, `@HasGroup`, ...) come from `@leyyo/security`; this package
-only gives `@Authenticate` its callback.
+only gives `@Authenticate` its `jwt` scheme.
 
 ## Setup
 

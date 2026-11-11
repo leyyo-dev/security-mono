@@ -1,15 +1,13 @@
 import {
   AUTH_CLAIMS,
-  AUTH_SCHEME,
   AUTH_TOKEN,
   DeveloperError,
   GROUPS,
-  registry,
   ServiceUnavailableError,
   type HandlerContext,
 } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
-import { Authenticate } from '@leyyo/security';
+import { authSchemes } from '@leyyo/security';
 import { caller, callerHeaders, CallerSettings } from '@leyyo/caller';
 import {
   createRemoteJWKSet,
@@ -35,11 +33,10 @@ export interface JwtAuth {
   /** Settings in code, over `SECURITY_JWT_*`. */
   readonly settings: CallerSettings<JwtAuthConfig>;
   /**
-   * Sets the callback of `@Authenticate`, once at startup, before handlers are compiled. Calls
-   * without the header get 401; a verified token writes `AUTH_CLAIMS`, `GROUPS` and
-   * `caller.userId`, `caller.clientId`, `caller.sessionId`.
-   * @throws {DeveloperError} `leyyo.core.middleware.callback-set` when `@Authenticate` already
-   * has a callback.
+   * Registers the `jwt` scheme of `authSchemes`, once at startup, before handlers are compiled.
+   * Calls without the header get 401; a verified token writes `AUTH_CLAIMS`, `AUTH_TOKEN`,
+   * `GROUPS` and `caller.userId`, `caller.clientId`, `caller.sessionId`, `caller.actorId`.
+   * @throws {DeveloperError} `leyyo.security.auth.scheme-set` when `jwt` is registered.
    */
   install(): void;
   /**
@@ -73,7 +70,10 @@ class JwtAuthImpl implements JwtAuth {
   private _revocation: TokenRevocation | undefined;
 
   install(): void {
-    registry.get(Authenticate).setCallback((ctx) => this._authenticate(ctx));
+    authSchemes.register('jwt', {
+      extract: (ctx) => this._extract(ctx),
+      verify: (token, ctx) => this._authenticate(token, ctx),
+    });
   }
 
   async verify(token: string): Promise<JWTPayload> {
@@ -142,21 +142,22 @@ class JwtAuthImpl implements JwtAuth {
       : undefined;
   }
 
-  private async _authenticate(ctx: HandlerContext): Promise<boolean> {
+  /** The token of the call, or `undefined` without one (or when the scheme is off). */
+  private _extract(ctx: HandlerContext): string | undefined {
     const settings = this.settings.current;
     const request = ctx.find(HTTP_REQUEST);
     if (settings === undefined || request === undefined) {
-      return false;
+      return undefined;
     }
     const header = settings.query
       ? callerHeaders.read(ctx, settings.header)
       : request.headers[settings.header.toLowerCase()];
-    const token = this.tokenOf(header);
-    if (token === undefined) {
-      return false;
-    }
+    return this.tokenOf(header);
+  }
+
+  private async _authenticate(token: string, ctx: HandlerContext): Promise<void> {
+    const settings = this._required();
     const claims = await this.verify(token);
-    ctx.set(AUTH_SCHEME, 'jwt');
     ctx.set(AUTH_CLAIMS, claims);
     ctx.set(AUTH_TOKEN, token);
     // Groups come with the permissions by default; a token's groups only when the claim is named.
@@ -179,7 +180,6 @@ class JwtAuthImpl implements JwtAuth {
     if (actor !== undefined) {
       caller.set('actorId', actor);
     }
-    return true;
   }
 
   /** The `typ` header is one of `types`, compared without `application/` and case. */

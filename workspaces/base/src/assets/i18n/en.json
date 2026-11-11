@@ -8,9 +8,11 @@
     "ClaimDeniedError": "The claim {{claim}} is refused",
     "ClaimRequiredError": "The claim {{claim}} is not accepted",
     "ClientNotAllowedError": "This client is not allowed",
+    "CredentialsInvalidError": "The credentials are not valid",
     "DelegationDeniedError": "Acting on behalf of another is not allowed",
     "FieldAccessDeniedError": "Not allowed to change {{fields}}",
     "MachineTokenDeniedError": "A signed-in user is needed",
+    "MultipleCredentialsError": "Send the credentials of one scheme only",
     "PolicyDeniedError": "Not allowed to {{action}}",
     "TokenNotBoundError": "A token bound to the client's key is needed"
   }

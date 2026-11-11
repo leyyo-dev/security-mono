@@ -42,11 +42,26 @@ package) are set by their packages.
 
 | Kind           | Decorators                                                                                                  |
 | -------------- | ----------------------------------------------------------------------------------------------------------- |
-| Authentication | `@Authenticate`, `@ApiKey`, `@CheckIssuer`, `@CheckAudience`, `@RequireScope`                               |
+| Authentication | `@Authenticate`, `@CheckIssuer`, `@CheckAudience`, `@RequireScope`                                          |
 | Permissions    | `@LoadPermissions`, `@HasPermission`, `@DenyPermission`, `@HasRole`, `@DenyRole`, `@HasGroup`, `@DenyGroup` |
 | Records        | `@Policy`, `@Allow`, `@Deny`, `@LoadSubject`, `@Authorize`                                                  |
 | Fields         | `@CanView`, `@CanSet`, `@CanUpdate`, `@CanClear`, `@DenyView`, `@DenySet`, `@DenyUpdate`, `@DenyClear`      |
 | Open           | `@Public` (re-exported from leyyo/core)                                                                     |
+
+## Authentication schemes
+
+`@Authenticate('jwt', 'api-key')` takes the one credential the call carries among the schemes it
+lists; a bare `@Authenticate()` uses `authSchemes.defaults` (`['jwt']`, set others with
+`authSchemes.useDefaults(...)`). A call with none gets 401, one with credentials of two schemes
+`MultipleCredentialsError` (400); an invalid credential fails with the scheme's error and never
+falls through to the next scheme. The scheme writes `AUTH_SCHEME`.
+
+The schemes come from their packages, each installed once at startup: `jwtAuth.install()` of
+`@leyyo/security-jwt`, `basicAuth.install(verify)` of `@leyyo/security-basic`,
+`apiKeyAuth.install(verify)` of `@leyyo/security-api-key`; an own one with
+`authSchemes.register(name, { extract, verify })`. At start every `@Authenticate` is checked: a
+scheme name without a scheme is a `DeveloperError` (`leyyo.security.auth.unknown-scheme`). An
+application may still give `@Authenticate` its own callback (`setCallback`) instead.
 
 ## Permissions
 

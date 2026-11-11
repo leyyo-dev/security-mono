@@ -1,7 +1,8 @@
 /**
- * Security middleware: the mechanism only. What a token is, how it is verified and where
- * permissions come from are plugged in centrally as callbacks
- * (`registry.get(Authenticate).setCallback(...)`), e.g. by a JWT or IAM package. All of them are
+ * Security middleware: the mechanism only. How a credential is read and verified comes from the
+ * schemes (`authSchemes`, e.g. a JWT package); where permissions come from is plugged in
+ * centrally as a callback (`registry.get(LoadPermissions).setCallback(...)`), e.g. by an IAM
+ * package. All of them are
  * checks that run before the input pipeline, in a fixed order (`after`): authentication, then
  * the claim checks, then loading permissions, then the permission, role and group rules (a rule
  * waits only for what it reads).
@@ -21,6 +22,7 @@ import {
   type CheckFailure,
   type HandlerContext,
 } from '@leyyo/core';
+import { authSchemes } from './auth-schemes.ts';
 import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 import { isAcceptedMachine } from './token-checks.ts';
 
@@ -63,29 +65,36 @@ const anyOf = (have: readonly string[], wanted: readonly string[]): boolean =>
   wanted.some((w) => have.includes(w));
 
 const authenticateDef = builtin('leyyo.security.Authenticate', () =>
-  defineCheck({
+  defineCheck<readonly string[] | undefined>({
     fqn: 'leyyo.security.Authenticate',
     contexts: SECURED_CONTEXTS,
     tags: ['security'],
     failure: UNAUTHENTICATED,
+    validate: (names) => {
+      if (names?.some((n) => n.trim() === '') === true) {
+        throw new DeveloperError(
+          'leyyo.security.auth.no-scheme',
+          '@Authenticate needs scheme names',
+          {
+            hint: 'Each value names a scheme of authSchemes (jwt, basic, api-key, ...).',
+            fix: "Name the schemes, or none for the defaults: @Authenticate('jwt', 'api-key') or @Authenticate().",
+          },
+        );
+      }
+    },
+    // The schemes decide; an application may still set its own callback once.
+    defaultCallback: (ctx: HandlerContext, names: readonly string[] | undefined) =>
+      authSchemes.authenticate(ctx, names ?? []),
   }),
 );
 /**
- * Reads and verifies the caller's credentials (e.g. a JWT) and writes its claims to
- * `AUTH_CLAIMS`; `false` answers 401. Its callback must be set by the application.
+ * Reads and verifies the caller's credentials in one of the schemes (`@Authenticate('jwt',
+ * 'api-key')`; none: `authSchemes.defaults`, `['jwt']`) and writes `AUTH_SCHEME`, `AUTH_CLAIMS`,
+ * ...; a call without a credential gets 401, one with credentials of two schemes 400.
  */
-export const Authenticate = authenticateDef.factory(() => authenticateDef.decorate());
-
-const apiKeyDef = builtin('leyyo.security.ApiKey', () =>
-  defineCheck({
-    fqn: 'leyyo.security.ApiKey',
-    contexts: SECURED_CONTEXTS,
-    tags: ['security'],
-    failure: UNAUTHENTICATED,
-  }),
+export const Authenticate = authenticateDef.factory((...schemes: string[]) =>
+  authenticateDef.decorate(schemes),
 );
-/** Verifies an API key; `false` answers 401. Its callback must be set by the application. */
-export const ApiKey = apiKeyDef.factory(() => apiKeyDef.decorate());
 
 const checkIssuerDef = builtin('leyyo.security.CheckIssuer', () =>
   defineCheck<readonly string[]>({
@@ -162,7 +171,7 @@ function listRule(
   name: string,
   list: typeof PERMISSIONS,
   isDeny: boolean,
-  after: typeof Authenticate,
+  after: typeof LoadPermissions,
 ) {
   const def = builtin(`leyyo.security.${name}`, () =>
     defineCheck<readonly string[]>({

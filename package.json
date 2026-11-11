@@ -23,7 +23,9 @@
   "type": "module",
   "workspaces": [
     "workspaces/base",
-    "workspaces/jwt"
+    "workspaces/jwt",
+    "workspaces/basic",
+    "workspaces/api-key"
   ],
   "engines": {
     "node": ">=26"

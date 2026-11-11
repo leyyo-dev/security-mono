@@ -1,0 +1,70 @@
+{
+  "name": "@leyyo/security-basic",
+  "version": "0.1.8",
+  "description": "The Basic scheme of the Leyyo security: a user and a password in Authorization: Basic, verified by the application",
+  "keywords": [
+    "leyyo",
+    "security",
+    "auth",
+    "authentication",
+    "basic",
+    "typescript",
+    "x-be-component",
+    "x-mr-child"
+  ],
+  "homepage": "https://github.com/leyyonet/security-mono#readme",
+  "bugs": {
+    "url": "https://github.com/leyyonet/security-mono/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leyyonet/security-mono.git",
+    "directory": "workspaces/basic"
+  },
+  "license": "ISC",
+  "author": {
+    "name": "Mustafa Yelmer"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "@leyyo/security-mono": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "test:fix": "vitest run --update",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run x:type && npm run lint && npm run format && npm run test",
+    "fix": "npm run format:fix && npm run lint:fix",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist",
+    "x:type": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@leyyo/caller": "^4.1.17",
+    "@leyyo/core": "^4.1.190",
+    "@leyyo/security": "^0.1.0",
+    "@leyyo/server": "^4.1.49"
+  },
+  "devDependencies": {
+    "@leyyo/caller": "^4.1.17",
+    "@leyyo/core": "^4.1.190",
+    "@leyyo/security": "*",
+    "@leyyo/server": "^4.1.49"
+  }
+}
