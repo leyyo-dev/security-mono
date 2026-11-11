@@ -1,0 +1,6 @@
+{
+  "leyyo.security.error": {
+    "TokenExpiredError": "Your session has expired; please sign in again",
+    "TokenInvalidError": "The token is not valid"
+  }
+}

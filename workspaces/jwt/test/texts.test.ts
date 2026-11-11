@@ -1,0 +1,27 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { BaseError, DeveloperError } from '@leyyo/core';
+import * as auth from '@leyyo/security-jwt';
+
+const en = JSON.parse(
+  readFileSync(new URL('../src/assets/i18n/en.json', import.meta.url), 'utf8'),
+) as Record<string, Record<string, unknown>>;
+
+describe('[3.1] en texts', () => {
+  it('[3.1.1] every exported error class has a text', () => {
+    const texts = en['leyyo.security.error'] ?? {};
+    const exported: unknown[] = Object.values(auth);
+    const errors = exported.filter(
+      (v): v is typeof BaseError =>
+        typeof v === 'function' &&
+        v.prototype instanceof BaseError &&
+        !(v.prototype instanceof DeveloperError),
+    );
+    expect(errors.length).toBeGreaterThan(0);
+    for (const error of errors) {
+      expect(typeof texts[error.name] === 'string' && texts[error.name] !== '', error.name).toBe(
+        true,
+      );
+    }
+  });
+});

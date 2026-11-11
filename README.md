@@ -1,0 +1,36 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                                                ░██   ░██
+                                                      ░██
+ ░███████  ░███████  ░███████ ░██    ░██░██░████░██░████████░██    ░██
+░██       ░██    ░██░██    ░██░██    ░██░███    ░██   ░██   ░██    ░██
+ ░███████ ░█████████░██       ░██    ░██░██     ░██   ░██   ░██    ░██
+       ░██░██       ░██    ░██░██   ░███░██     ░██   ░██   ░██   ░███
+ ░███████  ░███████  ░███████  ░█████░██░██     ░██    ░████ ░█████░██
+                                                                   ░██
+                                                             ░███████
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+# @leyyo/security-mono
+
+Security of the Leyyo platform for Node.js: the security area and its providers, authentication schemes and the JWT scheme
+
+Workspaces (all share one version):
+
+- `workspaces/base`: `@leyyo/security`, the base package (`x-be-component`).
+
+## Commands
+
+- `npm run check`: types, lint, format, unused code (knip) and tests; it must pass before a commit.
+- `npm run fix`: formats and fixes what lint can.
+- `leyyo commit "<message>"`, `leyyo publish`: the global leyyo CLI (`npm i -g @leyyo/cli-runner`).
+- `leyyo generate <kind> <Name>` (`leyyo g`): new files of the leyyo kinds; `leyyo generate help`.

@@ -1,0 +1,254 @@
+import { createServer, type Server } from 'node:http';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  asl,
+  AUTH_CLAIMS,
+  Authenticate,
+  config,
+  DeveloperError,
+  GROUPS,
+  HandlerContext,
+  registry,
+  ServiceUnavailableError,
+  type ConfigSource,
+} from '@leyyo/core';
+import { HTTP_REQUEST, type HttpRequest } from '@leyyo/server';
+import { caller } from '@leyyo/caller';
+import {
+  JwtAuthConfig,
+  jose,
+  jwtAuth,
+  TokenExpiredError,
+  TokenInvalidError,
+} from '@leyyo/security-jwt';
+
+class Probe {
+  probe(): void {
+    // The handler a test call stands for.
+  }
+}
+
+const SECRET = 'a-test-secret-of-at-least-32-bytes!!';
+
+function source(values: Record<string, string>): ConfigSource {
+  return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
+}
+
+function request(given: Partial<HttpRequest>): HttpRequest {
+  return {
+    method: 'GET',
+    path: '/',
+    params: {},
+    query: {},
+    headers: {},
+    body: undefined,
+    files: {},
+    ...given,
+  };
+}
+
+/** An HS256 token with the claims, valid for an hour unless `exp` is given. */
+async function hs256(claims: jose.JWTPayload): Promise<string> {
+  return new jose.SignJWT(claims)
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime(claims.exp ?? '1h')
+    .sign(new TextEncoder().encode(SECRET));
+}
+
+/** Runs `@Authenticate` in an HTTP call; returns its answer and what it wrote. */
+async function authenticate(given: Partial<HttpRequest>): Promise<{
+  ok: boolean;
+  claims: Readonly<Record<string, unknown>> | undefined;
+  groups: readonly string[] | undefined;
+  userId: string | undefined;
+  clientId: string | undefined;
+  sessionId: string | undefined;
+  actorId: string | undefined;
+}> {
+  return asl.run('http', async () => {
+    const ctx = new HandlerContext({
+      context: 'http',
+      host: Probe,
+      member: 'probe',
+      raw: undefined,
+    });
+    ctx.set(HTTP_REQUEST, request(given));
+    const ok = await registry.get(Authenticate).invoke(ctx, undefined);
+    return {
+      ok,
+      claims: ctx.find(AUTH_CLAIMS),
+      groups: ctx.find(GROUPS),
+      userId: caller.userId,
+      clientId: caller.clientId,
+      sessionId: caller.sessionId,
+      actorId: caller.actorId,
+    };
+  });
+}
+
+jwtAuth.install();
+
+afterEach(() => {
+  config.$testReset();
+  jwtAuth.settings.$testReset();
+});
+
+describe('[1.1] jwtAuth.tokenOf', () => {
+  it('[1.1.1] takes the token of the scheme, in any case', () => {
+    expect(jwtAuth.tokenOf('Bearer abc')).toBe('abc');
+    expect(jwtAuth.tokenOf('bearer  abc ')).toBe('abc');
+    expect(jwtAuth.tokenOf('Basic abc')).toBeUndefined();
+    expect(jwtAuth.tokenOf('Bearer a b')).toBeUndefined();
+    expect(jwtAuth.tokenOf(undefined)).toBeUndefined();
+  });
+});
+
+describe('[1.2] jwtAuth.verify with a secret', () => {
+  it('[1.2.1] gives the claims of a valid token', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    expect((await jwtAuth.verify(await hs256({ sub: 'u1' }))).sub).toBe('u1');
+  });
+
+  it('[1.2.2] an expired token is a TokenExpiredError', async () => {
+    jwtAuth.settings.configure({ secret: SECRET, clockToleranceSeconds: 0 });
+    const token = await hs256({ sub: 'u1', exp: Math.floor(Date.now() / 1000) - 60 });
+    await expect(jwtAuth.verify(token)).rejects.toBeInstanceOf(TokenExpiredError);
+  });
+
+  it('[1.2.3] a wrong signature, issuer, audience or client is a TokenInvalidError', async () => {
+    jwtAuth.settings.configure({ secret: 'another-secret-of-at-least-32-bytes!!' });
+    await expect(jwtAuth.verify(await hs256({ sub: 'u1' }))).rejects.toBeInstanceOf(
+      TokenInvalidError,
+    );
+    jwtAuth.settings.configure({ secret: SECRET, issuers: ['https://id.leyyo.net'] });
+    await expect(jwtAuth.verify(await hs256({ iss: 'https://evil.com' }))).rejects.toBeInstanceOf(
+      TokenInvalidError,
+    );
+    jwtAuth.settings.configure({ issuers: [], audiences: ['orders'] });
+    await expect(jwtAuth.verify(await hs256({ aud: 'billing' }))).rejects.toBeInstanceOf(
+      TokenInvalidError,
+    );
+    jwtAuth.settings.configure({ audiences: [], allowedClients: ['web'] });
+    await expect(jwtAuth.verify(await hs256({ azp: 'mobile' }))).rejects.toBeInstanceOf(
+      TokenInvalidError,
+    );
+    expect((await jwtAuth.verify(await hs256({ client_id: 'web' })))['client_id']).toBe('web');
+  });
+
+  it('[1.2.4] without a key it is a developer error', async () => {
+    await expect(jwtAuth.verify('x.y.z')).rejects.toSatisfy(
+      (e) => e instanceof DeveloperError && e.code === 'leyyo.security.jwt.no-key',
+    );
+  });
+
+  it('[1.2.5] takes its settings from SECURITY_JWT_*', async () => {
+    config.load({
+      sources: [source({ SECURITY_JWT_SECRET: SECRET, SECURITY_JWT_AUDIENCES: 'a;b' })],
+    });
+    expect((await jwtAuth.verify(await hs256({ aud: 'b' }))).aud).toBe('b');
+    expect(new JwtAuthConfig().header).toBe('Authorization');
+  });
+});
+
+describe('[1.3] jwtAuth.verify with a key set', () => {
+  let server: Server;
+  let url: string;
+  let privateKey: CryptoKey;
+
+  beforeAll(async () => {
+    const pair = await jose.generateKeyPair('RS256');
+    privateKey = pair.privateKey;
+    const jwk = { ...(await jose.exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256' };
+    server = createServer((_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ keys: [jwk] }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    url = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}/jwks`;
+  });
+
+  afterAll(() => {
+    server.close();
+  });
+
+  it('[1.3.1] verifies a token signed by a key of the set', async () => {
+    jwtAuth.settings.configure({ jwksUrl: url, algorithms: ['RS256'] });
+    const token = await new jose.SignJWT({ sub: 'u2' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setExpirationTime('1h')
+      .sign(privateKey);
+    expect((await jwtAuth.verify(token)).sub).toBe('u2');
+  });
+
+  it('[1.3.2] an unreachable key set is a ServiceUnavailableError; a malformed URL a developer error', async () => {
+    jwtAuth.settings.configure({ jwksUrl: 'http://127.0.0.1:1/jwks', jwksTimeoutMs: 500 });
+    const token = await new jose.SignJWT({ sub: 'u2' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .sign(privateKey);
+    await expect(jwtAuth.verify(token)).rejects.toBeInstanceOf(ServiceUnavailableError);
+    jwtAuth.settings.configure({ jwksUrl: 'not a url' });
+    await expect(jwtAuth.verify(token)).rejects.toSatisfy(
+      (e) => e instanceof DeveloperError && e.code === 'leyyo.security.jwt.invalid-jwks-url',
+    );
+  });
+});
+
+describe('[1.4] @Authenticate', () => {
+  it('[1.4.1] a verified token writes the claims, the groups and the caller', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    const token = await hs256({ sub: 'u1', azp: 'web', sid: 's1', groups: ['sales', 'hr'] });
+    const result = await authenticate({ headers: { authorization: `Bearer ${token}` } });
+    expect(result).toMatchObject({
+      ok: true,
+      groups: ['sales', 'hr'],
+      userId: 'u1',
+      clientId: 'web',
+      sessionId: 's1',
+    });
+    expect(result.claims?.['sub']).toBe('u1');
+  });
+
+  it('[1.4.2] without the header, or with it off, the answer is no', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    expect((await authenticate({})).ok).toBe(false);
+    const token = await hs256({ sub: 'u1' });
+    jwtAuth.settings.configure({ isEnabled: false });
+    expect((await authenticate({ headers: { authorization: `Bearer ${token}` } })).ok).toBe(false);
+  });
+
+  it('[1.4.3] takes the token from the query only when it is allowed', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    const query = { '--authorization': `Bearer ${await hs256({ sub: 'u1' })}` };
+    expect((await authenticate({ query })).ok).toBe(false);
+    jwtAuth.settings.configure({ query: true });
+    expect((await authenticate({ query })).ok).toBe(true);
+  });
+
+  it('[1.4.4] a token that cannot be accepted fails the call with its error', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    await expect(
+      authenticate({ headers: { authorization: 'Bearer not-a-token' } }),
+    ).rejects.toBeInstanceOf(TokenInvalidError);
+  });
+
+  it('[1.4.5] the user id is personal data', () => {
+    expect(caller.fields.find((f) => f.name === 'userId')?.rule.pii).toBe(true);
+  });
+
+  it('[1.4.6] the act claim names the actor; without one or malformed there is none', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    const acting = await hs256({ sub: 'u1', azp: 'web', act: { sub: 'support-7' } });
+    expect((await authenticate({ headers: { authorization: `Bearer ${acting}` } })).actorId).toBe(
+      'support-7',
+    );
+    for (const act of [undefined, 'support-7', ['x'], { client_id: 'x' }]) {
+      const token = await hs256({ sub: 'u1', ...(act === undefined ? {} : { act }) });
+      expect(
+        (await authenticate({ headers: { authorization: `Bearer ${token}` } })).actorId,
+      ).toBeUndefined();
+    }
+    expect(caller.fields.find((f) => f.name === 'actorId')?.rule.pii).toBe(true);
+  });
+});
