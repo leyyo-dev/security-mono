@@ -64,6 +64,13 @@ class VoucherController {
 The default compares names in `PERMISSIONS`; a product sets its own evaluator once
 (`permissionEvaluation.use((action, resource, scope) => ...)`), reading what it needs from the call.
 
+## Facets
+
+A field marked `@Facet('salary')` is decided by data, not by rules in code: `facetResolution` asks
+the resolver a product sets once (`facetResolution.use(({ facet, operation, resource, scope }) =>
+...)`), for `view`, `set`, `update` and `clear`. Without a resolver a facet is closed; the
+`@Deny*` rules of the field still win.
+
 User groups come with the permissions (`@LoadPermissions`), never from the token by default, so
 the group rules run after loading them. `permissionCheck.has(action, resource)` answers from the
 permissions of the call, named `<resource>:<action>` or `glo:<action>`.

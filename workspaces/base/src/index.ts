@@ -46,6 +46,13 @@ export {
 } from './field-access.ts';
 export { securityHooks, type SecurityHooks } from './hooks.ts';
 export {
+  Facet,
+  facetResolution,
+  type FacetQuestion,
+  type FacetResolution,
+  type FacetResolver,
+} from './facet-resolution.ts';
+export {
   permissionEvaluation,
   Resource,
   type PermissionEvaluation,

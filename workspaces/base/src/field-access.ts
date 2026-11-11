@@ -13,6 +13,8 @@ import {
   type AnyClass,
   type DecoratorDef,
 } from '@leyyo/core';
+import { facetResolution, facetsOf } from './facet-resolution.ts';
+import { resourceOf } from './permission-evaluation.ts';
 
 /**
  * Field-level rules: who may see a field, and who may set, update or clear it. Policies decide
@@ -119,6 +121,8 @@ registry.get(Key).conflicts(...allowDefs.values(), ...denyDefs.values());
 interface FieldRules {
   readonly allow: ReadonlyMap<FieldOperation, readonly FieldAccessRule[]>;
   readonly deny: ReadonlyMap<FieldOperation, readonly FieldAccessRule[]>;
+  /** The `@Facet` of the field: data decides it too. */
+  readonly facet?: string;
 }
 
 const isEmpty = (value: unknown): boolean => value === undefined || value === null;
@@ -150,6 +154,7 @@ export class FieldAccessEngine {
       {
         allow: Map<FieldOperation, FieldAccessRule[]>;
         deny: Map<FieldOperation, FieldAccessRule[]>;
+        facet?: string;
       }
     >();
     for (const entry of registry.decoratorsOf(cls, { tags: ['field-access'] })) {
@@ -175,6 +180,13 @@ export class FieldAccessEngine {
       }
       rules.set(entry.member, field);
     }
+    for (const [member, facet] of facetsOf(cls)) {
+      const field = rules.get(member) ?? {
+        allow: new Map<FieldOperation, FieldAccessRule[]>(),
+        deny: new Map<FieldOperation, FieldAccessRule[]>(),
+      };
+      rules.set(member, { ...field, facet });
+    }
     return rules;
   }
 
@@ -195,14 +207,17 @@ export class FieldAccessEngine {
     const who = this._callerOf(caller);
     return (field) => {
       const fieldRules = rules.get(field);
-      return fieldRules === undefined || this._allows(fieldRules, 'view', who);
+      return fieldRules === undefined || this._allows(cls, fieldRules, 'view', who);
     };
   }
 
   /** Whether the field has view rules, so it may be left out for some callers. */
   mayHide(cls: AnyClass, field: string): boolean {
     const rules = this.rulesOf(cls).get(field);
-    return rules !== undefined && (rules.allow.has('view') || rules.deny.has('view'));
+    return (
+      rules !== undefined &&
+      (rules.facet !== undefined || rules.allow.has('view') || rules.deny.has('view'))
+    );
   }
 
   /**
@@ -242,7 +257,7 @@ export class FieldAccessEngine {
         continue;
       }
       const op = this.operationOf(before[field], after[field]);
-      if (op !== undefined && !this._allows(fieldRules, op, who)) {
+      if (op !== undefined && !this._allows(cls, fieldRules, op, who)) {
         denied.push(field);
       }
     }
@@ -265,7 +280,25 @@ export class FieldAccessEngine {
     }
   }
 
-  private _allows(rules: FieldRules, op: FieldOperation, caller: AccessCaller): boolean {
+  private _allows(
+    cls: AnyClass,
+    rules: FieldRules,
+    op: FieldOperation,
+    caller: AccessCaller,
+  ): boolean {
+    if (rules.facet !== undefined) {
+      const scope = callScope();
+      const isOpen = facetResolution.allows({
+        facet: rules.facet,
+        operation: op,
+        cls,
+        resource: resourceOf(cls),
+        scope: scope?.isActive === true ? scope : { find: () => undefined },
+      });
+      if (!isOpen) {
+        return false;
+      }
+    }
     const matches = (rule: FieldAccessRule): boolean =>
       (rule.permission ?? []).some((v) => caller.permissions?.includes(v) === true) ||
       (rule.role ?? []).some((v) => caller.roles?.includes(v) === true) ||
