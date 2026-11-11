@@ -15,6 +15,7 @@ import {
   ForbiddenError,
   GROUPS,
   PERMISSIONS,
+  registry,
   ROLES,
   UnauthorizedError,
   type CheckFailure,
@@ -200,3 +201,17 @@ export const DenyRole = listRule('DenyRole', ROLES, true, LoadPermissions);
 export const HasGroup = listRule('HasGroup', GROUPS, false, LoadPermissions);
 /** None of the user groups may be held; a deny always wins. 403 otherwise. */
 export const DenyGroup = listRule('DenyGroup', GROUPS, true, LoadPermissions);
+
+const publicDef = builtin('leyyo.security.Public', () =>
+  registry.define({
+    fqn: 'leyyo.security.Public',
+    targets: ['class', 'method'],
+    // `opens-security`: the handler compiler of leyyo/core drops the security middleware by it.
+    tags: ['security', 'opens-security'],
+  }),
+);
+/**
+ * Opens an endpoint: on a method it drops the security middleware of the app and the class, on
+ * a class that of the app. Security decorators written below it still apply.
+ */
+export const Public = publicDef.factory(() => publicDef.decorate());

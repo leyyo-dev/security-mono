@@ -12,6 +12,7 @@ export {
   HasPermission,
   HasRole,
   LoadPermissions,
+  Public,
   RequireScope,
 } from './security.ts';
 export {
@@ -44,6 +45,3 @@ export {
   type FieldOperation,
 } from './field-access.ts';
 export { securityHooks, type SecurityHooks } from './hooks.ts';
-// `@Public` stays in leyyo/core for now: the handler compiler of the core drops the security
-// middleware by it.
-export { Public } from '@leyyo/core';
