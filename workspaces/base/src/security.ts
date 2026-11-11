@@ -22,6 +22,7 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
+import { isAcceptedMachine } from './token-checks.ts';
 
 /**
  * Contexts with a caller: incoming work that can carry credentials.
@@ -173,6 +174,9 @@ function listRule(
       failure: FORBIDDEN,
       validate: nonEmpty(name),
       defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
+        if (!isDeny && isAcceptedMachine(ctx)) {
+          return true;
+        }
         const matches = anyOf(ctx.find(list) ?? [], values);
         return isDeny ? !matches : matches;
       },
@@ -193,6 +197,9 @@ function permissionRule(name: string, isDeny: boolean) {
       validate: nonEmpty(name),
       // `permissionEvaluation` decides, with the `@Resource` of the class.
       defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
+        if (!isDeny && isAcceptedMachine(ctx)) {
+          return true;
+        }
         const resource = resourceOf(ctx.host);
         const matches = values.some((v) => permissionEvaluation.allows(v, resource, ctx));
         return isDeny ? !matches : matches;

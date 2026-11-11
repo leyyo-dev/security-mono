@@ -68,3 +68,27 @@ export {
   type PermissionEvaluator,
   type PermissionScope,
 } from './permission-evaluation.ts';
+export { SecurityConfig } from './config/security.config.ts';
+export { AllowM2m, tokenChecks, type TokenChecks } from './token-checks.ts';
+export {
+  AllowClient,
+  AllowOwnAudience,
+  AudienceNotAllowedError,
+  AuthLevelTooLowError,
+  AuthMethodRequiredError,
+  AuthorizationDetailsRequiredError,
+  AuthTooOldError,
+  ClientNotAllowedError,
+  DelegationDeniedError,
+  DenyDelegation,
+  DenyM2m,
+  MachineTokenDeniedError,
+  MaxAuthAge,
+  RequireAcr,
+  RequireAmr,
+  RequireAuthorizationDetails,
+  RequireBoundToken,
+  SkipTokenCheck,
+  TokenNotBoundError,
+  type TokenCheckFamily,
+} from './token-rules.ts';

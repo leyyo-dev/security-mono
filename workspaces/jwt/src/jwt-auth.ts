@@ -11,9 +11,24 @@ import {
 import { HTTP_REQUEST } from '@leyyo/server';
 import { Authenticate } from '@leyyo/security';
 import { caller, callerHeaders, CallerSettings } from '@leyyo/caller';
-import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import {
+  createRemoteJWKSet,
+  errors,
+  jwtVerify,
+  type JWTHeaderParameters,
+  type JWTPayload,
+  type JWTVerifyGetKey,
+} from 'jose';
 import { JwtAuthConfig } from './config/jwt-auth.config.ts';
-import { TokenExpiredError, TokenInvalidError } from './errors.ts';
+import { TokenExpiredError, TokenInvalidError, TokenRevokedError } from './errors.ts';
+
+/** Asks whether a verified token was revoked; every method is optional. */
+export interface TokenRevocation {
+  /** Whether the session (`sid`) was ended, e.g. by a sign-out or an admin. */
+  isSessionRevoked?(sessionId: string): boolean | Promise<boolean>;
+  /** Whether the token (`jti`) was revoked or, for a single-use token, used already. */
+  isTokenRevoked?(tokenId: string): boolean | Promise<boolean>;
+}
 
 /** Verifies the JWT of the caller as the callback of `@Authenticate` of `@leyyo/security`. */
 export interface JwtAuth {
@@ -29,13 +44,25 @@ export interface JwtAuth {
   install(): void;
   /**
    * The claims of a verified token.
+   * Always on: a signature by a key of the key set (by `kid`, never `jku`, `x5u` or `x5c`) or the
+   * secret, never `alg: none`; `exp` required; `exp`, `nbf` and `iat` within the clock tolerance;
+   * the `typ` of `types`; unknown `crit` headers refused; the revocation when set.
    * @throws {TokenExpiredError} for an expired token.
+   * @throws {TokenRevokedError} for a revoked session or token.
    * @throws {TokenInvalidError} for any other token that cannot be accepted.
    * @throws {ServiceUnavailableError} when the key set cannot be fetched.
    * @throws {DeveloperError} `leyyo.security.jwt.no-key` without a key,
    * `leyyo.security.jwt.invalid-jwks-url` for a malformed key set URL.
    */
   verify(token: string): Promise<JWTPayload>;
+  /**
+   * Asks the revocation of every verified token, once at startup: a token whose `sid` or `jti`
+   * is revoked fails with `TokenRevokedError`. A token without the claim is not asked.
+   * @throws {DeveloperError} `leyyo.security.jwt.revocation-set` when one is set.
+   */
+  useRevocation(revocation: TokenRevocation): void;
+  /** Drops the revocation. Only for tests. */
+  $testReset(): void;
   /** The token of an authorization header value (`Bearer <token>`), or `undefined`. */
   tokenOf(header: string | undefined): string | undefined;
 }
@@ -43,6 +70,7 @@ export interface JwtAuth {
 class JwtAuthImpl implements JwtAuth {
   readonly settings = new CallerSettings(JwtAuthConfig);
   private readonly _keySets = new Map<string, JWTVerifyGetKey>();
+  private _revocation: TokenRevocation | undefined;
 
   install(): void {
     registry.get(Authenticate).setCallback((ctx) => this._authenticate(ctx));
@@ -51,20 +79,31 @@ class JwtAuthImpl implements JwtAuth {
   async verify(token: string): Promise<JWTPayload> {
     const settings = this._required();
     let payload: JWTPayload;
+    let header: JWTHeaderParameters;
     try {
       const options = {
         clockTolerance: settings.clockToleranceSeconds,
+        requiredClaims: ['exp'],
         ...(settings.issuers.length === 0 ? {} : { issuer: settings.issuers }),
         ...(settings.audiences.length === 0 ? {} : { audience: settings.audiences }),
         ...(settings.algorithms.length === 0 ? {} : { algorithms: settings.algorithms }),
       };
       const keySet = this._keySet(settings);
-      payload =
+      const result =
         keySet === undefined
-          ? (await jwtVerify(token, new TextEncoder().encode(settings.secret), options)).payload
-          : (await jwtVerify(token, keySet, options)).payload;
+          ? await jwtVerify(token, new TextEncoder().encode(settings.secret), options)
+          : await jwtVerify(token, keySet, options);
+      payload = result.payload;
+      header = result.protectedHeader;
     } catch (e) {
       throw this._failure(e);
+    }
+    this._checkType(header, settings);
+    if (
+      typeof payload.iat === 'number' &&
+      payload.iat > Date.now() / 1000 + settings.clockToleranceSeconds
+    ) {
+      throw new TokenInvalidError('Issued in the future', { iat: payload.iat });
     }
     const client = this._text(payload['azp']) ?? this._text(payload['client_id']);
     if (
@@ -73,7 +112,26 @@ class JwtAuthImpl implements JwtAuth {
     ) {
       throw new TokenInvalidError('Client not allowed', { clientId: client });
     }
+    await this._checkRevocation(payload);
     return payload;
+  }
+
+  useRevocation(revocation: TokenRevocation): void {
+    if (this._revocation !== undefined) {
+      throw new DeveloperError(
+        'leyyo.security.jwt.revocation-set',
+        'jwtAuth.useRevocation is set already',
+        {
+          hint: 'One revocation answers for every token, so two packages cannot disagree.',
+          fix: 'Keep one jwtAuth.useRevocation(...), in the startup code or in one package.',
+        },
+      );
+    }
+    this._revocation = revocation;
+  }
+
+  $testReset(): void {
+    this._revocation = undefined;
   }
 
   tokenOf(header: string | undefined): string | undefined {
@@ -122,6 +180,33 @@ class JwtAuthImpl implements JwtAuth {
       caller.set('actorId', actor);
     }
     return true;
+  }
+
+  /** The `typ` header is one of `types`, compared without `application/` and case. */
+  private _checkType(header: JWTHeaderParameters, settings: Readonly<JwtAuthConfig>): void {
+    if (settings.types.length === 0) {
+      return;
+    }
+    const plain = (t: string): string => t.toLowerCase().replace(/^application\//, '');
+    const given = typeof header.typ === 'string' ? plain(header.typ) : undefined;
+    if (given === undefined || !settings.types.some((t) => plain(t) === given)) {
+      throw new TokenInvalidError('Token type not accepted', { typ: header.typ });
+    }
+  }
+
+  private async _checkRevocation(payload: JWTPayload): Promise<void> {
+    const revocation = this._revocation;
+    if (revocation === undefined) {
+      return;
+    }
+    const session = this._text(payload['sid']);
+    if (session !== undefined && (await revocation.isSessionRevoked?.(session)) === true) {
+      throw new TokenRevokedError({ claim: 'sid' });
+    }
+    const id = this._text(payload.jti);
+    if (id !== undefined && (await revocation.isTokenRevoked?.(id)) === true) {
+      throw new TokenRevokedError({ claim: 'jti' });
+    }
   }
 
   /** The `sub` of an `act` claim (RFC 8693): the party acting for the user; the outermost one. */

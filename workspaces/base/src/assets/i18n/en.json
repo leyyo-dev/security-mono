@@ -1,8 +1,17 @@
 {
   "leyyo.security.error": {
+    "AudienceNotAllowedError": "The token is not meant for this service",
+    "AuthLevelTooLowError": "A stronger sign-in is needed",
+    "AuthMethodRequiredError": "Sign in with one of {{methods}}",
+    "AuthTooOldError": "Sign in again",
+    "AuthorizationDetailsRequiredError": "Authorization details of type {{type}} are needed",
     "ClaimDeniedError": "The claim {{claim}} is refused",
     "ClaimRequiredError": "The claim {{claim}} is not accepted",
+    "ClientNotAllowedError": "This client is not allowed",
+    "DelegationDeniedError": "Acting on behalf of another is not allowed",
     "FieldAccessDeniedError": "Not allowed to change {{fields}}",
-    "PolicyDeniedError": "Not allowed to {{action}}"
+    "MachineTokenDeniedError": "A signed-in user is needed",
+    "PolicyDeniedError": "Not allowed to {{action}}",
+    "TokenNotBoundError": "A token bound to the client's key is needed"
   }
 }

@@ -74,6 +74,29 @@ nested claims; a missing claim fails (`@DenyClaim` passes). Values are OR-ed, de
 `@SkipClaim('tier')` cancels the class rule of one claim on a method. The errors are
 `ClaimRequiredError` and `ClaimDeniedError` (403), with the claim name, never its value.
 
+## Token checks
+
+Rules on the claims of the token, each 403 with its own error:
+
+| Decorator                                            | Passes when                                                               | Error                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------- |
+| `@AllowOwnAudience()`                                | `aud` names this service (`SECURITY_RESOURCE_ID`)                         | `AudienceNotAllowedError`           |
+| `@AllowClient('web', 'mobile')`                      | the client (`azp`, else `client_id`) is listed                            | `ClientNotAllowedError`             |
+| `@DenyM2m()`                                         | the token is of a user, not a machine                                     | `MachineTokenDeniedError`           |
+| `@DenyDelegation()`                                  | the token has no `act` (RFC 8693)                                         | `DelegationDeniedError`             |
+| `@RequireAcr('medium')`                              | `acr` is at least this level of `SECURITY_ACR_LEVELS` (`low;medium;high`) | `AuthLevelTooLowError`              |
+| `@RequireAmr('mfa', 'hwk')`                          | `amr` has one of the methods (RFC 8176)                                   | `AuthMethodRequiredError`           |
+| `@MaxAuthAge(300)`                                   | the sign-in (`auth_time`) is at most this many seconds old                | `AuthTooOldError`                   |
+| `@RequireBoundToken()`                               | `cnf` has `jkt` (DPoP) or `x5t#S256` (mTLS) and the proof holds           | `TokenNotBoundError`                |
+| `@RequireAuthorizationDetails('payment_initiation')` | `authorization_details` (RFC 9396) has an entry of the type               | `AuthorizationDetailsRequiredError` |
+
+`@SkipTokenCheck('audience', 'acr')` cancels families of the class on a method. A machine token
+is one without `sub` or with `sub` equal to the client, unless a product sets its own test
+(`tokenChecks.useMachineTest(...)`); `tokenChecks.useBindingVerifier((ctx, cnf) => ...)` checks
+the DPoP proof or the client certificate. `@AllowM2m()` lets a machine token pass the
+permission, role and group rules (a calling service has no user's rights); on the same target it
+conflicts with `@RequireAcr`, `@RequireAmr` and `@MaxAuthAge`, at startup.
+
 ## Facets
 
 A field marked `@Facet('salary')` is decided by data, not by rules in code: `facetResolution` asks

@@ -82,6 +82,12 @@ A call with a verified `Authorization: Bearer <token>` gets:
 | `caller.sessionId` | `sid`                                                      |
 | `caller.actorId`   | `act.sub` (RFC 8693): who acts for the user, personal data |
 
+Always on, no setting turns them off: the signature by a key of the key set (by `kid`; `jku`,
+`x5u` and `x5c` are never followed) or the secret, never `alg: none`; `exp` required; `exp`,
+`nbf` and `iat` within the clock tolerance; `typ` one of `SECURITY_JWT_TYPES`; unknown `crit`
+headers refused. `jwtAuth.useRevocation({ isSessionRevoked(sid), isTokenRevoked(jti) })`, once
+at startup, refuses ended sessions and revoked or used tokens with `TokenRevokedError` (401).
+
 A call without the header gets 401. A token that cannot be accepted fails the call with its own
 error, all 401: `TokenExpiredError` (the front end refreshes and calls again) or
 `TokenInvalidError` (malformed, a wrong signature, `iss`, `aud`, `nbf` or the client). A key set
@@ -107,7 +113,8 @@ Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for H
 | `SECURITY_JWT_AUDIENCES`               | empty           | accepted `aud`; empty: any                                                                                               |
 | `SECURITY_JWT_ALLOWED_CLIENTS`         | empty           | accepted `azp` / `client_id`; empty: any                                                                                 |
 | `SECURITY_JWT_ALGORITHMS`              | empty           | accepted algorithms (`RS256;ES256`)                                                                                      |
-| `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp` and `nbf`                                                                             |
+| `SECURITY_JWT_TYPES`                   | `at+jwt`        | accepted `typ` (RFC 9068), `application/` optional; empty: any                                                           |
+| `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp`, `nbf` and `iat`                                                                      |
 | `SECURITY_JWT_GROUPS_CLAIM`            | empty           | the claim of the user groups; empty: groups come with the permissions (`@LoadPermissions`)                               |
 
 In code: `jwtAuth.settings.configure({ issuers: ['https://id.leyyo.net'] })`; code wins over the

@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -22,6 +23,7 @@ import {
   jwtAuth,
   TokenExpiredError,
   TokenInvalidError,
+  TokenRevokedError,
 } from '@leyyo/security-jwt';
 
 class Probe {
@@ -52,7 +54,7 @@ function request(given: Partial<HttpRequest>): HttpRequest {
 /** An HS256 token with the claims, valid for an hour unless `exp` is given. */
 async function hs256(claims: jose.JWTPayload): Promise<string> {
   return new jose.SignJWT(claims)
-    .setProtectedHeader({ alg: 'HS256' })
+    .setProtectedHeader({ alg: 'HS256', typ: 'at+jwt' })
     .setIssuedAt()
     .setExpirationTime(claims.exp ?? '1h')
     .sign(new TextEncoder().encode(SECRET));
@@ -98,6 +100,7 @@ jwtAuth.install();
 afterEach(() => {
   config.$testReset();
   jwtAuth.settings.$testReset();
+  jwtAuth.$testReset();
 });
 
 describe('[1.1] jwtAuth.tokenOf', () => {
@@ -182,7 +185,7 @@ describe('[1.3] jwtAuth.verify with a key set', () => {
   it('[1.3.1] verifies a token signed by a key of the set', async () => {
     jwtAuth.settings.configure({ jwksUrl: url, algorithms: ['RS256'] });
     const token = await new jose.SignJWT({ sub: 'u2' })
-      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1', typ: 'at+jwt' })
       .setExpirationTime('1h')
       .sign(privateKey);
     expect((await jwtAuth.verify(token)).sub).toBe('u2');
@@ -191,7 +194,7 @@ describe('[1.3] jwtAuth.verify with a key set', () => {
   it('[1.3.2] an unreachable key set is a ServiceUnavailableError; a malformed URL a developer error', async () => {
     jwtAuth.settings.configure({ jwksUrl: 'http://127.0.0.1:1/jwks', jwksTimeoutMs: 500 });
     const token = await new jose.SignJWT({ sub: 'u2' })
-      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1', typ: 'at+jwt' })
       .sign(privateKey);
     await expect(jwtAuth.verify(token)).rejects.toBeInstanceOf(ServiceUnavailableError);
     jwtAuth.settings.configure({ jwksUrl: 'not a url' });
@@ -267,5 +270,67 @@ describe('[1.4] @Authenticate', () => {
       'sales',
       'hr',
     ]);
+  });
+});
+
+describe('[1.5] always-on token checks', () => {
+  const key = new TextEncoder().encode(SECRET);
+
+  it('[1.5.1] the type, a required exp, a future iat and an unknown crit fail', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    const idToken = await new jose.SignJWT({ sub: 'u1' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setExpirationTime('1h')
+      .sign(key);
+    await expect(jwtAuth.verify(idToken)).rejects.toBeInstanceOf(TokenInvalidError);
+    const long = await new jose.SignJWT({ sub: 'u1' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'application/AT+JWT' })
+      .setExpirationTime('1h')
+      .sign(key);
+    expect((await jwtAuth.verify(long)).sub).toBe('u1');
+    const noExp = await new jose.SignJWT({ sub: 'u1' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'at+jwt' })
+      .sign(key);
+    await expect(jwtAuth.verify(noExp)).rejects.toBeInstanceOf(TokenInvalidError);
+    const future = await new jose.SignJWT({ sub: 'u1' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'at+jwt' })
+      .setIssuedAt(Math.floor(Date.now() / 1000) + 600)
+      .setExpirationTime('1h')
+      .sign(key);
+    await expect(jwtAuth.verify(future)).rejects.toBeInstanceOf(TokenInvalidError);
+    // jose refuses to sign an unknown crit, so the token is put together by hand.
+    const part = (v: object): string => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const body = `${part({ alg: 'HS256', typ: 'at+jwt', crit: ['x-unknown'], 'x-unknown': 1 })}.${part({ sub: 'u1', exp: Math.floor(Date.now() / 1000) + 3600 })}`;
+    const crit = `${body}.${createHmac('sha256', SECRET).update(body).digest('base64url')}`;
+    await expect(jwtAuth.verify(crit)).rejects.toBeInstanceOf(TokenInvalidError);
+  });
+
+  it('[1.5.2] an empty type list accepts any type', async () => {
+    jwtAuth.settings.configure({ secret: SECRET, types: [] });
+    const idToken = await new jose.SignJWT({ sub: 'u1' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setExpirationTime('1h')
+      .sign(key);
+    expect((await jwtAuth.verify(idToken)).sub).toBe('u1');
+  });
+
+  it('[1.5.3] a revoked session or token fails; the revocation is set once', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    jwtAuth.useRevocation({
+      isSessionRevoked: (sid) => sid === 's-old',
+      isTokenRevoked: (jti) => Promise.resolve(jti === 't-old'),
+    });
+    expect((await jwtAuth.verify(await hs256({ sub: 'u1', sid: 's1', jti: 't1' }))).sub).toBe('u1');
+    await expect(jwtAuth.verify(await hs256({ sub: 'u1', sid: 's-old' }))).rejects.toMatchObject({
+      params: { claim: 'sid' },
+    });
+    await expect(jwtAuth.verify(await hs256({ sub: 'u1', jti: 't-old' }))).rejects.toBeInstanceOf(
+      TokenRevokedError,
+    );
+    expect(() => {
+      jwtAuth.useRevocation({});
+    }).toThrow(
+      expect.objectContaining({ code: 'leyyo.security.jwt.revocation-set' }) as DeveloperError,
+    );
   });
 });

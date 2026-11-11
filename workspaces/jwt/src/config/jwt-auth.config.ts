@@ -30,7 +30,12 @@ export class JwtAuthConfig {
   @Field('List<text>') allowedClients: string[] = [];
   /** Accepted algorithms (`RS256;ES256`); empty: what the key allows. */
   @Field('List<text>') algorithms: string[] = [];
-  /** Clock difference allowed for `exp` and `nbf`. */
+  /**
+   * Accepted token types (the `typ` header, `application/` optional, any case), so an ID token or
+   * another JWT of the identity provider is never taken for an access token (RFC 9068); empty: any.
+   */
+  @Field('List<text>') types: string[] = ['at+jwt'];
+  /** Clock difference allowed for `exp`, `nbf` and `iat`. */
   @Field('integer') clockToleranceSeconds = 5;
   /**
    * The claim of the user groups written to `GROUPS` of leyyo/core; empty by default, since the

@@ -10,3 +10,10 @@ export class TokenExpiredError extends UnauthorizedError {}
  */
 @ErrorDef({ fqn: 'leyyo.security.TokenInvalidError', message: 'Token invalid' })
 export class TokenInvalidError extends UnauthorizedError {}
+
+/**
+ * The session (`sid`) or the token (`jti`) was revoked (`jwtAuth.useRevocation`); params
+ * `{ claim }`. 401.
+ */
+@ErrorDef({ fqn: 'leyyo.security.TokenRevokedError', message: 'Token revoked' })
+export class TokenRevokedError extends UnauthorizedError {}
