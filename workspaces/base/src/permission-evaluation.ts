@@ -27,7 +27,9 @@ export type PermissionEvaluator = (
  * How permissions are decided, for `@HasPermission`, `@DenyPermission` and `permissionCheck` of
  * leyyo/core alike. The default compares names in `PERMISSIONS`: `<resource>:<action>` with a
  * resource, the value as it is without one, and `glo:<action>` for every resource. A product sets its own once
- * (verbs on entities, the conditions of the grant that gave them).
+ * (verbs on entities, the conditions of the grant that gave them). A grant that carries gates
+ * allows only when they pass: the evaluator asks `gates.passes(grant.gates, scope, action,
+ * resource)` for each allowing grant (OR over the grants, AND over the gates of one).
  */
 export interface PermissionEvaluation {
   /** Whether the default evaluator is in use. */

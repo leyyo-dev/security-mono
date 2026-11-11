@@ -98,3 +98,12 @@ export {
   type AuthScheme,
   type AuthSchemes,
 } from './auth-schemes.ts';
+export {
+  Gate,
+  GateClosedError,
+  GateHandler,
+  gates,
+  type GateCheck,
+  type GateQuestion,
+  type Gates,
+} from './gates.ts';

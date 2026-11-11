@@ -112,6 +112,17 @@ the DPoP proof or the client certificate. `@AllowM2m()` lets a machine token pas
 permission, role and group rules (a calling service has no user's rights); on the same target it
 conflicts with `@RequireAcr`, `@RequireAmr` and `@MaxAuthAge`, at startup.
 
+## Gates
+
+A gate is a named condition of the call (work hours, a recent MFA, a second approver), never free
+code in the data: `@GateHandler('work-hours')` on a public method of an injectable registers it
+at start (or `gates.register(name, (q) => ...)`). `@Gate('work-hours', 'mfa-recent')` runs gates
+on an endpoint after the permissions are loaded; all must pass, else `GateClosedError` (403) with
+the first closed one. A grant may carry gates too: the product's evaluator asks
+`gates.passes(names, scope, action, resource)` for each allowing grant. A gate is synchronous: it
+reads the call (claims, permissions, what an enricher loaded). An unknown gate is a
+`DeveloperError` (`leyyo.security.gate.unknown`), at start for `@Gate`, when asked for a grant.
+
 ## Facets
 
 A field marked `@Facet('salary')` is decided by data, not by rules in code: `facetResolution` asks

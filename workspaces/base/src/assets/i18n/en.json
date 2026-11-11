@@ -11,6 +11,7 @@
     "CredentialsInvalidError": "The credentials are not valid",
     "DelegationDeniedError": "Acting on behalf of another is not allowed",
     "FieldAccessDeniedError": "Not allowed to change {{fields}}",
+    "GateClosedError": "The gate {{gate}} is closed",
     "MachineTokenDeniedError": "A signed-in user is needed",
     "MultipleCredentialsError": "Send the credentials of one scheme only",
     "PolicyDeniedError": "Not allowed to {{action}}",
