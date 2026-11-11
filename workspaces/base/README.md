@@ -48,6 +48,22 @@ package) are set by their packages.
 | Fields         | `@CanView`, `@CanSet`, `@CanUpdate`, `@CanClear`, `@DenyView`, `@DenySet`, `@DenyUpdate`, `@DenyClear`      |
 | Open           | `@Public` (re-exported from leyyo/core)                                                                     |
 
+## Permissions
+
+`@HasPermission` and `@DenyPermission` ask `permissionEvaluation`, and so does `permissionCheck` of
+leyyo/core. Under `@Resource('voucher')` a value is an action on that resource:
+
+```ts
+@Resource('voucher')
+class VoucherController {
+  @HasPermission('confirm') // voucher:confirm or glo:confirm in PERMISSIONS, by default
+  confirm(): void { ... }
+}
+```
+
+The default compares names in `PERMISSIONS`; a product sets its own evaluator once
+(`permissionEvaluation.use((action, resource, scope) => ...)`), reading what it needs from the call.
+
 User groups come with the permissions (`@LoadPermissions`), never from the token by default, so
 the group rules run after loading them. `permissionCheck.has(action, resource)` answers from the
 permissions of the call, named `<resource>:<action>` or `glo:<action>`.

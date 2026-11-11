@@ -1,13 +1,14 @@
-import { callScope, fieldGuard, PERMISSIONS, permissionCheck } from '@leyyo/core';
+import { callScope, fieldGuard, permissionCheck } from '@leyyo/core';
 import { fieldAccess } from './field-access.ts';
+import { permissionEvaluation } from './permission-evaluation.ts';
 
 /** Puts this package behind the hooks of leyyo/core. */
 export interface SecurityHooks {
   /**
    * Fills the hooks of leyyo/core, once at startup: `fieldGuard` answers with the field rules of
-   * this package (`@CanView`, `@DenyView`, ...), `permissionCheck` with the permissions of the
-   * call, named `<resource>:<action>` (the FQN of an entity, a project group) or `glo:<action>`
-   * for every resource. Outside a call `permissionCheck` leaves the answer to its fallback.
+   * this package (`@CanView`, `@DenyView`, ...), `permissionCheck` with `permissionEvaluation`,
+   * the same evaluator as `@HasPermission`. Outside a call `permissionCheck` leaves the answer to
+   * its fallback.
    * @throws {DeveloperError} `leyyo.core.field-guard.hook-set` or
    * `leyyo.core.permission-check.hook-set` when another package filled them.
    */
@@ -31,14 +32,9 @@ class SecurityHooksImpl implements SecurityHooks {
 
   private _has(action: string, resource: string | undefined): boolean | undefined {
     const scope = callScope();
-    if (scope?.isActive !== true) {
-      return undefined;
-    }
-    const permissions = scope.find(PERMISSIONS) ?? [];
-    return (
-      permissions.includes(`glo:${action}`) ||
-      (resource !== undefined && permissions.includes(`${resource}:${action}`))
-    );
+    return scope?.isActive === true
+      ? permissionEvaluation.allows(action, resource, scope)
+      : undefined;
   }
 }
 

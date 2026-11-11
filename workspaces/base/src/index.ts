@@ -45,3 +45,10 @@ export {
   type FieldOperation,
 } from './field-access.ts';
 export { securityHooks, type SecurityHooks } from './hooks.ts';
+export {
+  permissionEvaluation,
+  Resource,
+  type PermissionEvaluation,
+  type PermissionEvaluator,
+  type PermissionScope,
+} from './permission-evaluation.ts';

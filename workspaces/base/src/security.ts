@@ -7,6 +7,7 @@
  * waits only for what it reads).
  */
 
+import type { PERMISSIONS } from '@leyyo/core';
 import {
   AUTH_CLAIMS,
   builtin,
@@ -14,13 +15,13 @@ import {
   DeveloperError,
   ForbiddenError,
   GROUPS,
-  PERMISSIONS,
   registry,
   ROLES,
   UnauthorizedError,
   type CheckFailure,
   type HandlerContext,
 } from '@leyyo/core';
+import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 
 /**
  * Contexts with a caller: incoming work that can carry credentials.
@@ -180,13 +181,35 @@ function listRule(
   return def.factory((...values: string[]) => def.decorate(values));
 }
 
+function permissionRule(name: string, isDeny: boolean) {
+  const def = builtin(`leyyo.security.${name}`, () =>
+    defineCheck<readonly string[]>({
+      fqn: `leyyo.security.${name}`,
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      repeat: 'multiple',
+      after: [LoadPermissions],
+      failure: FORBIDDEN,
+      validate: nonEmpty(name),
+      // `permissionEvaluation` decides, with the `@Resource` of the class.
+      defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
+        const resource = resourceOf(ctx.host);
+        const matches = values.some((v) => permissionEvaluation.allows(v, resource, ctx));
+        return isDeny ? !matches : matches;
+      },
+    }),
+  );
+  return def.factory((...values: string[]) => def.decorate(values));
+}
+
 /**
  * One of the permissions is needed (or); stacked decorators must all pass (and). 403 otherwise.
- * Scopes add up: class and method rules both apply.
+ * Scopes add up: class and method rules both apply. Under `@Resource('voucher')` a value is an
+ * action on it (`@HasPermission('confirm')`); `permissionEvaluation` decides.
  */
-export const HasPermission = listRule('HasPermission', PERMISSIONS, false, LoadPermissions);
+export const HasPermission = permissionRule('HasPermission', false);
 /** None of the permissions may be held; a deny always wins. 403 otherwise. */
-export const DenyPermission = listRule('DenyPermission', PERMISSIONS, true, LoadPermissions);
+export const DenyPermission = permissionRule('DenyPermission', true);
 /**
  * One of the IAM roles is needed (or); stacked decorators must all pass (and). 403 otherwise.
  * Prefer `@HasPermission`: a role is only a bundle of permissions.
