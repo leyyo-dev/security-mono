@@ -118,3 +118,18 @@ export {
   type RecordMarking,
   type RecordRef,
 } from './record-markers.ts';
+export { RecordAccessConfig } from './config/record-access.config.ts';
+export {
+  AuthorizeQuery,
+  AuthorizeRecord,
+  recordAccess,
+  type RecordAccess,
+  type RecordCondition,
+  type RecordConditionOp,
+  type RecordFieldCondition,
+  type RecordOrCondition,
+  type RecordQuestion,
+  type RecordRead,
+  type RecordSubject,
+  type RecordSubjectSource,
+} from './record-access.ts';

@@ -134,6 +134,30 @@ records. `recordMarking.of(Project)` gives the fields by marker, with those of p
 marker on two fields (or a boundary model twice) is a `DeveloperError`
 (`leyyo.security.record.marker-twice`).
 
+## Record rules
+
+`@AuthorizeQuery('see')` on an endpoint: its lists and reports read only the records the caller may
+act on with the action, filtered in the query so `limit`, `offset` and `total` stay right.
+`@AuthorizeRecord('update')`: its reads of one record find only such a record (a hidden one is not
+found, 404). The package of the store applies them (`@leyyo/security-entity` for `@leyyo/entity`).
+
+`recordAccess.conditions(action, cls)` builds the conditions from the markers of the class and the
+caller that the product gives with `recordAccess.useSubject(({ action, cls, markers }) => ...)`
+(`'all'`, `'none'` or a `RecordSubject`: `user`, ACL `tokens`, `allowParents`, `denyParents`,
+`classifications`, `boundaries` as terms):
+
+- the owner (`@Owner`), or: the record's allow tokens empty, overlapping the caller's or
+  inherited from an allowing parent (`inheritLineage`), and no overlap with its deny tokens or a
+  denying parent (`lineage`);
+- the classification (`@Classification`) among the caller's;
+- the boundaries (`@Boundary`) inside one of the caller's terms (OR of terms, AND of models).
+
+A class without record markers is not filtered. The ACL fields are `_auth.allowTokens`,
+`_auth.denyTokens`, `_auth.inheritLineage` and `_auth.lineage` by default
+(`RecordAccessConfig`, `SECURITY_RECORD_*`). At start an `@AuthorizeQuery` or `@AuthorizeRecord`
+without a subject source (`leyyo.security.record.no-subject`) or a package applying them
+(`leyyo.security.record.no-applier`) fails.
+
 ## Facets
 
 A field marked `@Facet('salary')` is decided by data, not by rules in code: `facetResolution` asks

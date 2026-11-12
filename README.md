@@ -30,6 +30,7 @@ Workspaces (all share one version):
 - `workspaces/jwt`: `@leyyo/security-jwt`, the `jwt` scheme (`x-be-component`).
 - `workspaces/basic`: `@leyyo/security-basic`, the `basic` scheme (`x-be-component`).
 - `workspaces/api-key`: `@leyyo/security-api-key`, the `api-key` scheme (`x-be-component`).
+- `workspaces/entity`: `@leyyo/security-entity`, the record rules on the repositories of `@leyyo/entity` (`x-be-component`).
 
 ## Commands
 

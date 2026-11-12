@@ -1,0 +1,128 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  AUTH_CLAIMS,
+  compileHandler,
+  config,
+  Container,
+  defineEndpoint,
+  defineHost,
+  Field,
+  PipelineSettings,
+  registry,
+  type DeveloperError,
+} from '@leyyo/core';
+import { cache } from '@leyyo/cache';
+import { CacheMemory } from '@leyyo/cache/testing';
+import { Entity, entityStores, queryFilters, Repo, repositories } from '@leyyo/entity';
+import { MemoryEntityStore } from '@leyyo/entity/testing';
+import {
+  Authenticate,
+  AuthorizeQuery,
+  AuthorizeRecord,
+  Owner,
+  recordAccess,
+} from '@leyyo/security';
+import { securityEntity } from '@leyyo/security-entity';
+
+const hostDef = defineHost({ fqn: 'security-entity-test.Api', context: 'http' });
+const Api = hostDef.factory(() => hostDef.decorate());
+const getDef = defineEndpoint<string>({ fqn: 'security-entity-test.Get', context: 'http' });
+const Get = getDef.factory((path: string) => getDef.decorate(path));
+
+registry.get(Authenticate).setCallback((ctx) => {
+  ctx.set(AUTH_CLAIMS, (ctx.raw as Record<string, unknown> | undefined) ?? {});
+  return true;
+});
+
+@Entity('security-entity-test.Note', { mode: 'current' })
+class Note {
+  @Field('text') id!: string;
+  @Field('text') @Owner() owner!: string;
+  @Field('object') acl?: { allowTokens?: string[] };
+}
+
+class NoteRepo extends Repo {
+  constructor() {
+    super(Note, { collection: 'notes', ids: 'given' });
+  }
+}
+
+let notes: NoteRepo;
+
+@Api()
+@Authenticate()
+class NoteApi {
+  @Get('/notes')
+  @AuthorizeQuery('see')
+  async list(): Promise<string> {
+    const page = await notes.list({}, { limit: 1, isConsistent: true });
+    return `${page.items.map((n) => String(n['id'])).join(',')}/${String(page.pagination.total)}`;
+  }
+
+  @Get('/notes/:id')
+  @AuthorizeRecord('see')
+  async one(): Promise<string> {
+    return (await notes.find('n2'))?.['id'] === undefined ? 'hidden' : 'found';
+  }
+
+  @Get('/all')
+  async all(): Promise<string> {
+    return String((await notes.list({}, { isConsistent: true })).pagination.total);
+  }
+}
+
+function run(member: string, sub: string) {
+  return compileHandler(NoteApi, member, {
+    container: new Container({ classes: [NoteApi] }),
+    pipeline: new PipelineSettings(),
+  }).invoke({ sub });
+}
+
+beforeAll(async () => {
+  // The ACL of the records is in a declared field here; `_auth` by default.
+  config.load({
+    sources: [
+      {
+        name: 'env',
+        keys: () => ['SECURITY_RECORD_ALLOW_TOKENS'],
+        get: (key) => (key === 'SECURITY_RECORD_ALLOW_TOKENS' ? 'acl.allowTokens' : undefined),
+      },
+    ],
+  });
+  await MemoryEntityStore.create().attach().connect();
+  await CacheMemory.create().configure({ prefix: 'security-entity' }).attach().connect();
+  notes = new NoteRepo();
+  await notes.insert({ id: 'n1', owner: 'u1', acl: { allowTokens: ['x'] } });
+  await notes.insert({ id: 'n2', owner: 'u2', acl: { allowTokens: ['x'] } });
+  await notes.insert({ id: 'n3', owner: 'u1' });
+  securityEntity.install();
+  // The caller is the user of the token, with no ACL token: own records and open ones.
+  recordAccess.useSubject(() => ({ user: 'u1' }));
+});
+
+afterAll(() => {
+  entityStores.$testReset();
+  cache.$testReset();
+  repositories.$testReset();
+  queryFilters.$testReset();
+  recordAccess.$testReset();
+});
+
+describe('[1.1] record rules on repositories', () => {
+  it('[1.1.1] a list of @AuthorizeQuery reads only what the caller may see, paged', async () => {
+    expect(await run('list', 'u1')).toMatchObject({ ok: true, body: 'n1/2' });
+    expect(await run('all', 'u1')).toMatchObject({ ok: true, body: '3' });
+  });
+
+  it('[1.1.2] a read of @AuthorizeRecord does not find a record the caller may not see', async () => {
+    expect(await run('one', 'u1')).toMatchObject({ ok: true, body: 'hidden' });
+  });
+
+  it('[1.1.3] installed once', () => {
+    expect(() => {
+      securityEntity.install();
+    }).toThrow(
+      expect.objectContaining({ code: 'leyyo.security.record.applier-set' }) as DeveloperError,
+    );
+  });
+});
