@@ -50,6 +50,8 @@ export interface Gates {
   register(name: string, check: GateCheck): void;
   /** Whether a gate has the name. */
   has(name: string): boolean;
+  /** The names of the gates, sorted (an IAM publishes them with the app's catalog). */
+  names(): readonly string[];
   /**
    * Whether every gate passes: the gates of an endpoint, or the gates a grant carries (an
    * evaluator calls it for each allowing grant). An empty list passes.
@@ -100,6 +102,10 @@ class GatesImpl implements Gates {
 
   has(name: string): boolean {
     return this._checks.has(name);
+  }
+
+  names(): readonly string[] {
+    return [...this._checks.keys()].sort();
   }
 
   passes(

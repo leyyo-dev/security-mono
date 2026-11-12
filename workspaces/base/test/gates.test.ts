@@ -128,4 +128,11 @@ describe('[12.1] gates', () => {
     detach?.();
     expect(gates.has('work-hours')).toBe(false);
   });
+
+  it('[12.1.5] names lists the gates, sorted', () => {
+    gates.register('b-gate', () => true);
+    gates.register('a-gate', () => true);
+    expect(gates.names()).toEqual(expect.arrayContaining(['a-gate', 'b-gate']));
+    expect([...gates.names()]).toEqual([...gates.names()].sort());
+  });
 });
