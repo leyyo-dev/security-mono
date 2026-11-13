@@ -13,7 +13,6 @@ describe('[2.1] one copy per process', () => {
   it('[2.1.2] importing the package again throws a duplicate-package error with its name', async () => {
     vi.resetModules();
     packageGuard.$testReset('@leyyo/core');
-    packageGuard.$testReset('@leyyo/server');
     packageGuard.$testReset('@leyyo/caller');
     packageGuard.$testReset('@leyyo/security');
     const error = await import('@leyyo/security-api-key').then(

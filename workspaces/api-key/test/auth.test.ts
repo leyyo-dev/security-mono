@@ -3,11 +3,12 @@ import {
   asl,
   AUTH_CLAIMS,
   AUTH_SCHEME,
+  CALL_REQUEST,
   HandlerContext,
   registry,
+  type CallRequest,
   type DeveloperError,
 } from '@leyyo/core';
-import { HTTP_REQUEST, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
 import { Authenticate, CredentialsInvalidError } from '@leyyo/security';
 import { apiKeyAuth, type ApiKeyVerifier } from '@leyyo/security-api-key';
@@ -27,7 +28,7 @@ afterEach(() => {
   apiKeyAuth.settings.$testReset();
 });
 
-async function authenticate(given: Pick<HttpRequest, 'headers' | 'query'>) {
+async function authenticate(given: CallRequest) {
   return asl.run('http', async () => {
     const ctx = new HandlerContext({
       context: 'http',
@@ -35,14 +36,7 @@ async function authenticate(given: Pick<HttpRequest, 'headers' | 'query'>) {
       member: 'probe',
       raw: undefined,
     });
-    ctx.set(HTTP_REQUEST, {
-      method: 'GET',
-      path: '/',
-      params: {},
-      body: undefined,
-      files: {},
-      ...given,
-    });
+    ctx.setLocal(CALL_REQUEST, given);
     const ok = await registry.get(Authenticate).invoke(ctx, ['api-key']);
     return {
       ok,

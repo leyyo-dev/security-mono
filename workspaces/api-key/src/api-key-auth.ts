@@ -1,7 +1,12 @@
-import { AUTH_CLAIMS, DeveloperError, logger, type HandlerContext } from '@leyyo/core';
+import {
+  AUTH_CLAIMS,
+  CALL_REQUEST,
+  DeveloperError,
+  logger,
+  type HandlerContext,
+} from '@leyyo/core';
 import { caller, CallerSettings } from '@leyyo/caller';
 import { authSchemes, CredentialsInvalidError } from '@leyyo/security';
-import { HTTP_REQUEST } from '@leyyo/server';
 import { ApiKeyAuthConfig } from './config/api-key-auth.config.ts';
 
 const log = logger.named('leyyo.security.ApiKeyAuth');
@@ -61,7 +66,7 @@ class ApiKeyAuthImpl implements ApiKeyAuth {
 
   private _extract(ctx: HandlerContext): string | undefined {
     const settings = this.settings.current;
-    const request = ctx.find(HTTP_REQUEST);
+    const request = ctx.find(CALL_REQUEST);
     if (settings === undefined || request === undefined) {
       return undefined;
     }

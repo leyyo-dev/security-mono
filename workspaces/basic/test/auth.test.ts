@@ -3,11 +3,11 @@ import {
   asl,
   AUTH_CLAIMS,
   AUTH_SCHEME,
+  CALL_REQUEST,
   HandlerContext,
   registry,
   type DeveloperError,
 } from '@leyyo/core';
-import { HTTP_REQUEST, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
 import { Authenticate, authSchemes, CredentialsInvalidError } from '@leyyo/security';
 import { basicAuth, type BasicVerifier } from '@leyyo/security-basic';
@@ -35,16 +35,7 @@ async function authenticate(headers: Record<string, string>) {
       member: 'probe',
       raw: undefined,
     });
-    const request: HttpRequest = {
-      method: 'GET',
-      path: '/',
-      params: {},
-      query: {},
-      headers,
-      body: undefined,
-      files: {},
-    };
-    ctx.set(HTTP_REQUEST, request);
+    ctx.setLocal(CALL_REQUEST, { query: {}, headers });
     const ok = await registry.get(Authenticate).invoke(ctx, ['basic']);
     return {
       ok,

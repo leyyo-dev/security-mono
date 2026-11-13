@@ -1,12 +1,12 @@
 import {
   AUTH_CLAIMS,
   AUTH_TOKEN,
+  CALL_REQUEST,
   DeveloperError,
   GROUPS,
   ServiceUnavailableError,
   type HandlerContext,
 } from '@leyyo/core';
-import { HTTP_REQUEST } from '@leyyo/server';
 import { authSchemes } from '@leyyo/security';
 import { caller, callerHeaders, CallerSettings } from '@leyyo/caller';
 import {
@@ -142,10 +142,13 @@ class JwtAuthImpl implements JwtAuth {
       : undefined;
   }
 
-  /** The token of the call, or `undefined` without one (or when the scheme is off). */
+  /**
+   * The token of the call's request (`CALL_REQUEST`: an HTTP request, or the upgrade request of a
+   * WebSocket message), or `undefined` without one (or when the scheme is off).
+   */
   private _extract(ctx: HandlerContext): string | undefined {
     const settings = this.settings.current;
-    const request = ctx.find(HTTP_REQUEST);
+    const request = ctx.find(CALL_REQUEST);
     if (settings === undefined || request === undefined) {
       return undefined;
     }

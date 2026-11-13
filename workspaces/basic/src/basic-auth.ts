@@ -1,7 +1,6 @@
-import { AUTH_CLAIMS, DeveloperError, type HandlerContext } from '@leyyo/core';
+import { AUTH_CLAIMS, CALL_REQUEST, DeveloperError, type HandlerContext } from '@leyyo/core';
 import { caller, CallerSettings } from '@leyyo/caller';
 import { authSchemes, CredentialsInvalidError } from '@leyyo/security';
-import { HTTP_REQUEST } from '@leyyo/server';
 import { BasicAuthConfig } from './config/basic-auth.config.ts';
 
 /** Who a user and a password belong to, as the verifier of the application answers. */
@@ -57,7 +56,7 @@ class BasicAuthImpl implements BasicAuth {
     const header =
       settings === undefined
         ? undefined
-        : ctx.find(HTTP_REQUEST)?.headers[settings.header.toLowerCase()];
+        : ctx.find(CALL_REQUEST)?.headers[settings.header.toLowerCase()];
     const [scheme, value, ...rest] = (header ?? '').trim().split(/\s+/);
     return scheme?.toLowerCase() === 'basic' && value !== undefined && rest.length === 0
       ? value

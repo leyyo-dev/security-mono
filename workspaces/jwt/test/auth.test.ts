@@ -6,15 +6,16 @@ import {
   AUTH_CLAIMS,
   AUTH_SCHEME,
   AUTH_TOKEN,
+  CALL_REQUEST,
   config,
   DeveloperError,
   GROUPS,
   HandlerContext,
   registry,
   ServiceUnavailableError,
+  type CallRequest,
   type ConfigSource,
 } from '@leyyo/core';
-import { HTTP_REQUEST, type HttpRequest } from '@leyyo/server';
 import { caller } from '@leyyo/caller';
 import { Authenticate } from '@leyyo/security';
 import {
@@ -38,19 +39,6 @@ function source(values: Record<string, string>): ConfigSource {
   return { name: 'test', keys: () => Object.keys(values), get: (key) => values[key] };
 }
 
-function request(given: Partial<HttpRequest>): HttpRequest {
-  return {
-    method: 'GET',
-    path: '/',
-    params: {},
-    query: {},
-    headers: {},
-    body: undefined,
-    files: {},
-    ...given,
-  };
-}
-
 /** An HS256 token with the claims, valid for an hour unless `exp` is given. */
 async function hs256(claims: jose.JWTPayload): Promise<string> {
   return new jose.SignJWT(claims)
@@ -60,8 +48,14 @@ async function hs256(claims: jose.JWTPayload): Promise<string> {
     .sign(new TextEncoder().encode(SECRET));
 }
 
-/** Runs `@Authenticate` in an HTTP call; returns its answer and what it wrote. */
-async function authenticate(given: Partial<HttpRequest>): Promise<{
+/**
+ * Runs `@Authenticate` in a call of the kind (`http`, or `ws` with the upgrade request); returns
+ * its answer and what it wrote.
+ */
+async function authenticate(
+  given: Partial<CallRequest>,
+  kind = 'http',
+): Promise<{
   ok: boolean;
   claims: Readonly<Record<string, unknown>> | undefined;
   groups: readonly string[] | undefined;
@@ -72,14 +66,14 @@ async function authenticate(given: Partial<HttpRequest>): Promise<{
   sessionId: string | undefined;
   actorId: string | undefined;
 }> {
-  return asl.run('http', async () => {
+  return asl.run(kind, async () => {
     const ctx = new HandlerContext({
-      context: 'http',
+      context: kind,
       host: Probe,
       member: 'probe',
       raw: undefined,
     });
-    ctx.set(HTTP_REQUEST, request(given));
+    ctx.setLocal(CALL_REQUEST, { query: {}, headers: {}, ...given });
     const ok = await registry.get(Authenticate).invoke(ctx, undefined);
     return {
       ok,
@@ -270,6 +264,25 @@ describe('[1.4] @Authenticate', () => {
       'sales',
       'hr',
     ]);
+  });
+
+  it('[1.4.8] a WebSocket message is authenticated from the upgrade request, header or query', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    const token = await hs256({ sub: 'u1' });
+    const header = await authenticate({ headers: { authorization: `Bearer ${token}` } }, 'ws');
+    expect(header).toMatchObject({ ok: true, scheme: 'jwt', userId: 'u1' });
+    const query = { '--authorization': `Bearer ${token}` };
+    expect((await authenticate({ query }, 'ws')).ok).toBe(false);
+    jwtAuth.settings.configure({ query: true });
+    expect((await authenticate({ query }, 'ws')).ok).toBe(true);
+  });
+
+  it('[1.4.9] a token that expired while the connection is open fails the next message', async () => {
+    jwtAuth.settings.configure({ secret: SECRET, clockToleranceSeconds: 0 });
+    const token = await hs256({ sub: 'u1', exp: Math.floor(Date.now() / 1000) - 1 });
+    await expect(
+      authenticate({ headers: { authorization: `Bearer ${token}` } }, 'ws'),
+    ).rejects.toBeInstanceOf(TokenExpiredError);
   });
 });
 

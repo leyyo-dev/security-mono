@@ -63,6 +63,12 @@ The schemes come from their packages, each installed once at startup: `jwtAuth.i
 scheme name without a scheme is a `DeveloperError` (`leyyo.security.auth.unknown-scheme`). An
 application may still give `@Authenticate` its own callback (`setCallback`) instead.
 
+The schemes read the credential from `CALL_REQUEST` of `@leyyo/core`, the caller's request on
+any transport: the request of an HTTP or GraphQL call, and for a WebSocket message the upgrade
+request of its connection (`@leyyo/websocket`), verified again for each message, so a token that
+expired or was revoked while the connection is open fails from the next message on. An own scheme
+reads it the same way. Broker messages (`event`) carry no request yet.
+
 ## Permissions
 
 `@HasPermission` and `@DenyPermission` ask `permissionEvaluation`, and so does `permissionCheck` of
