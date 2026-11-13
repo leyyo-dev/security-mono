@@ -83,6 +83,22 @@ class VoucherController {
 }
 ```
 
+Permission names are `<scope>:<action>`: `glo:` for every service, a project group for the
+services of that group, an entity for one entity. In code `this:<action>` stands for the project
+group of the service, whatever the `@Resource`, so the code stays the same in every service of the
+group while IAM and the token hold the full name:
+
+```ts
+@HasPermission('this:set-immutable') // gateway:set-immutable in gateway-service and gateway-manager
+```
+
+The group is `systemInfo.project` of `@leyyo/core`: `"leyyo": { "project": "gateway" }` of the
+service's package.json, else the `{name}` of the `{name}-mono` it is built in (the build writes it
+into `leyyo.manifest.json`, which the running image reads). Without one, a `this:` permission is a
+`DeveloperError` (`leyyo.security.permission.no-project`) when the decorator is applied, at start.
+`permissionEvaluation.resolve('this:sync')` gives the full name (`gateway:sync`); an own evaluator
+gets the action and the group as its resource.
+
 The default compares names in `PERMISSIONS`; a product sets its own evaluator once
 (`permissionEvaluation.use((action, resource, scope) => ...)`), reading what it needs from the call.
 
@@ -175,4 +191,5 @@ the resolver a product sets once (`facetResolution.use(({ facet, operation, reso
 
 User groups come with the permissions (`@LoadPermissions`), never from the token by default, so
 the group rules run after loading them. `permissionCheck.has(action, resource)` answers from the
-permissions of the call, named `<resource>:<action>` or `glo:<action>`.
+permissions of the call, named `<resource>:<action>` or `glo:<action>`; `this:<action>` asks for the
+project group.

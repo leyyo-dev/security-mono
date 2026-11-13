@@ -203,7 +203,11 @@ function permissionRule(name: string, isDeny: boolean) {
       repeat: 'multiple',
       after: [LoadPermissions],
       failure: FORBIDDEN,
-      validate: nonEmpty(name),
+      // A `this:` permission needs the project group at start, not at the first call.
+      validate: (values) => {
+        nonEmpty(name)(values);
+        values.forEach((v) => permissionEvaluation.resolve(v));
+      },
       // `permissionEvaluation` decides, with the `@Resource` of the class.
       defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
         if (!isDeny && isAcceptedMachine(ctx)) {
@@ -221,7 +225,9 @@ function permissionRule(name: string, isDeny: boolean) {
 /**
  * One of the permissions is needed (or); stacked decorators must all pass (and). 403 otherwise.
  * Scopes add up: class and method rules both apply. Under `@Resource('voucher')` a value is an
- * action on it (`@HasPermission('confirm')`); `permissionEvaluation` decides.
+ * action on it (`@HasPermission('confirm')`); `this:<action>` is an action on the project group of
+ * the service (`gateway:<action>` in `gateway-service`), checked at start. `permissionEvaluation`
+ * decides.
  */
 export const HasPermission = permissionRule('HasPermission', false);
 /** None of the permissions may be held; a deny always wins. 403 otherwise. */

@@ -8,6 +8,7 @@ import {
   PERMISSIONS,
   PipelineSettings,
   registry,
+  systemInfo,
   token,
   type DeveloperError,
 } from '@leyyo/core';
@@ -96,5 +97,68 @@ describe('[7.1] permission evaluation', () => {
     expect(() => Resource('')).toThrow(
       expect.objectContaining({ code: 'leyyo.security.resource.no-name' }) as DeveloperError,
     );
+  });
+
+  it('[7.1.5] this:<action> is an action on the project group, whatever the @Resource', async () => {
+    permissionEvaluation.$testUseProject('gateway');
+    @Api()
+    @Resource('voucher')
+    @LoadPermissions()
+    class GroupApi {
+      @Get('/immutable')
+      @HasPermission('this:set-immutable')
+      set(): string {
+        return 'set';
+      }
+    }
+    const invoke = (perms: string[]) =>
+      compileHandler(GroupApi, 'set', {
+        container: new Container({ classes: [GroupApi] }),
+        pipeline: new PipelineSettings(),
+      }).invoke({ perms });
+    expect(await invoke(['gateway:set-immutable'])).toMatchObject({ ok: true });
+    expect(await invoke(['glo:set-immutable'])).toMatchObject({ ok: true });
+    expect(await invoke(['voucher:set-immutable'])).toMatchObject({ status: 403 });
+    expect(await invoke(['this:set-immutable'])).toMatchObject({ status: 403 });
+    expect(permissionEvaluation.resolve('this:set-immutable')).toBe('gateway:set-immutable');
+    expect(permissionEvaluation.resolve('invoice:update')).toBe('invoice:update');
+  });
+
+  it('[7.1.6] a product evaluator gets the action and the project group of this:', () => {
+    permissionEvaluation.$testUseProject('gateway');
+    const asked: (string | undefined)[][] = [];
+    permissionEvaluation.use((action, resource) => {
+      asked.push([action, resource]);
+      return true;
+    });
+    asl.run('http', () => {
+      expect(permissionEvaluation.allows('this:sync', 'voucher', asl)).toBe(true);
+    });
+    expect(asked).toEqual([['sync', 'gateway']]);
+  });
+
+  it('[7.1.7] this: without a project group fails at start, when the decorator is applied', () => {
+    permissionEvaluation.$testUseProject(undefined);
+    expect(permissionEvaluation.project).toBeUndefined();
+    expect(() => {
+      @Api()
+      class NoGroupApi {
+        @Get('/sync')
+        @HasPermission('this:sync')
+        sync(): string {
+          return 'synced';
+        }
+      }
+      return NoGroupApi;
+    }).toThrow(
+      expect.objectContaining({ code: 'leyyo.security.permission.no-project' }) as DeveloperError,
+    );
+    expect(() => permissionEvaluation.resolve('this:sync')).toThrow(
+      expect.objectContaining({ code: 'leyyo.security.permission.no-project' }) as DeveloperError,
+    );
+  });
+
+  it('[7.1.8] the project group comes from systemInfo of @leyyo/core', () => {
+    expect(permissionEvaluation.project).toBe(systemInfo.project);
   });
 });
