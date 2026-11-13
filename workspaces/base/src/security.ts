@@ -30,7 +30,7 @@ import { isAcceptedMachine } from './token-checks.ts';
  * Contexts with a caller: incoming work that can carry credentials.
  * @internal
  */
-export const SECURED_CONTEXTS = ['http', 'graphql', 'ws', 'event'];
+export const SECURED_CONTEXTS = ['http', 'graphql', 'ws', 'grpc', 'event'];
 
 const UNAUTHENTICATED: CheckFailure = UnauthorizedError;
 /** @internal */

@@ -2,9 +2,6 @@
 
 ## Later
 
-- [1][low] Support `@Authenticate` in `event` calls: the listener of leyyo/broker-mono sets
-  `CALL_REQUEST` of `@leyyo/core` from the headers of a message, which the schemes read (`http`,
-  `graphql` and `ws` done 2026-11-13; moved from leyyo/caller-mono todo [4], 2026-11-11).
 - [2][mid] Give `this:<action>` permissions the project group of the service (moved from
   leyyo/common-mono todo [8] on 2026-11-13; the middleware it named is written here). Permission
   names are `<scope>:<action>` (the user, 2026-11-10): `glo:` for every service, a project group's

@@ -66,8 +66,9 @@ application may still give `@Authenticate` its own callback (`setCallback`) inst
 The schemes read the credential from `CALL_REQUEST` of `@leyyo/core`, the caller's request on
 any transport: the request of an HTTP or GraphQL call, and for a WebSocket message the upgrade
 request of its connection (`@leyyo/websocket`), verified again for each message, so a token that
-expired or was revoked while the connection is open fails from the next message on. An own scheme
-reads it the same way. Broker messages (`event`) carry no request yet.
+expired or was revoked while the connection is open fails from the next message on; the metadata
+of a gRPC call (`@leyyo/grpc`); the headers of a broker message (`@leyyo/broker`), verified when
+it is handled. An own scheme reads it the same way.
 
 ## Permissions
 

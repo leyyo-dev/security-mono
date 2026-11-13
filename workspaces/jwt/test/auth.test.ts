@@ -277,6 +277,14 @@ describe('[1.4] @Authenticate', () => {
     expect((await authenticate({ query }, 'ws')).ok).toBe(true);
   });
 
+  it('[1.4.10] a gRPC call and a broker message are authenticated from their metadata and headers', async () => {
+    jwtAuth.settings.configure({ secret: SECRET });
+    const headers = { authorization: `Bearer ${await hs256({ sub: 'u1' })}` };
+    for (const kind of ['grpc', 'event']) {
+      expect(await authenticate({ headers }, kind)).toMatchObject({ ok: true, userId: 'u1' });
+    }
+  });
+
   it('[1.4.9] a token that expired while the connection is open fails the next message', async () => {
     jwtAuth.settings.configure({ secret: SECRET, clockToleranceSeconds: 0 });
     const token = await hs256({ sub: 'u1', exp: Math.floor(Date.now() / 1000) - 1 });
