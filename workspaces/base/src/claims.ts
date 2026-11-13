@@ -8,6 +8,7 @@ import {
   registry,
   type HandlerContext,
 } from '@leyyo/core';
+import { securityMiddleware } from './stereotypes.ts';
 import { Authenticate, FORBIDDEN, SECURED_CONTEXTS } from './security.ts';
 
 /** A claim the call needs is missing or has none of the accepted values. */
@@ -119,16 +120,18 @@ function claimCheck<O>(
   decide: (ctx: HandlerContext, options: O) => boolean,
 ) {
   return builtin(`leyyo.security.${name}`, () =>
-    defineCheck<O>({
-      fqn: `leyyo.security.${name}`,
-      contexts: SECURED_CONTEXTS,
-      tags: ['security'],
-      repeat: 'multiple',
-      after: [Authenticate],
-      failure: FORBIDDEN,
-      validate,
-      defaultCallback: decide,
-    }),
+    securityMiddleware(
+      defineCheck<O>({
+        fqn: `leyyo.security.${name}`,
+        contexts: SECURED_CONTEXTS,
+        tags: ['security'],
+        repeat: 'multiple',
+        after: [Authenticate],
+        failure: FORBIDDEN,
+        validate,
+        defaultCallback: decide,
+      }),
+    ),
   );
 }
 

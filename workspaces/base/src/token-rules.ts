@@ -9,6 +9,7 @@ import {
   registry,
   type HandlerContext,
 } from '@leyyo/core';
+import { securityMiddleware } from './stereotypes.ts';
 import { SecurityConfig } from './config/security.config.ts';
 import { Authenticate, FORBIDDEN, SECURED_CONTEXTS } from './security.ts';
 import { AllowM2m, tokenChecks } from './token-checks.ts';
@@ -49,6 +50,14 @@ export class ClientNotAllowedError extends ForbiddenError {}
   fqn: 'leyyo.security.MachineTokenDeniedError',
 })
 export class MachineTokenDeniedError extends ForbiddenError {}
+/** A user's token where the route takes only machine tokens (a service calling it). */
+@ErrorDef({
+  message: 'Only a service may call this',
+  status: 403,
+  group: 'security',
+  fqn: 'leyyo.security.UserTokenDeniedError',
+})
+export class UserTokenDeniedError extends ForbiddenError {}
 /** The token was got on behalf of someone (`act`) where the route refuses it. */
 @ErrorDef({
   message: 'Acting on behalf of another is not allowed',
@@ -140,21 +149,23 @@ function tokenCheck<O>(
   validate?: (options: O) => void,
 ) {
   return builtin(`leyyo.security.${name}`, () =>
-    defineCheck<O>({
-      fqn: `leyyo.security.${name}`,
-      contexts: SECURED_CONTEXTS,
-      tags: ['security'],
-      repeat: 'multiple',
-      after: [Authenticate],
-      failure: FORBIDDEN,
-      ...(validate === undefined ? {} : { validate }),
-      defaultCallback: (ctx: HandlerContext, options: O) => {
-        if (!isSkipped(ctx, family)) {
-          decide(ctx, claimsOf(ctx), options);
-        }
-        return true;
-      },
-    }),
+    securityMiddleware(
+      defineCheck<O>({
+        fqn: `leyyo.security.${name}`,
+        contexts: SECURED_CONTEXTS,
+        tags: ['security'],
+        repeat: 'multiple',
+        after: [Authenticate],
+        failure: FORBIDDEN,
+        ...(validate === undefined ? {} : { validate }),
+        defaultCallback: (ctx: HandlerContext, options: O) => {
+          if (!isSkipped(ctx, family)) {
+            decide(ctx, claimsOf(ctx), options);
+          }
+          return true;
+        },
+      }),
+    ),
   );
 }
 
@@ -203,6 +214,18 @@ const denyM2mDef = tokenCheck<undefined>('DenyM2m', 'machine', (_ctx, claims) =>
 });
 /** A machine token (no user) is refused: the route needs a user. 403 otherwise. */
 export const DenyM2m = denyM2mDef.factory(() => denyM2mDef.decorate(undefined));
+
+const requireM2mDef = tokenCheck<undefined>('RequireM2m', 'machine', (_ctx, claims) => {
+  if (!tokenChecks.isMachine(claims)) {
+    throw new UserTokenDeniedError();
+  }
+});
+/**
+ * Only a machine token (a service, no user) is accepted; a user's token is refused with
+ * `UserTokenDeniedError` (403), whatever it is granted. The opposite of `@DenyM2m`; it does not
+ * skip the permission rules, as `@AllowM2m` does.
+ */
+export const RequireM2m = requireM2mDef.factory(() => requireM2mDef.decorate(undefined));
 
 const denyDelegationDef = tokenCheck<undefined>('DenyDelegation', 'delegation', (_ctx, claims) => {
   if (claims['act'] !== undefined) {
@@ -338,3 +361,5 @@ export const RequireAuthorizationDetails = requireDetailsDef.factory((type: stri
 
 // A machine token has no user's sign-in, so a route cannot accept it and ask for one.
 registry.get(AllowM2m).conflicts(RequireAcr, RequireAmr, MaxAuthAge);
+// Only machines and only users exclude each other; a machine has no sign-in to check either.
+registry.get(RequireM2m).conflicts(DenyM2m, RequireAcr, RequireAmr, MaxAuthAge);

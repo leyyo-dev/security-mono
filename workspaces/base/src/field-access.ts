@@ -15,6 +15,7 @@ import {
 } from '@leyyo/core';
 import { facetResolution, facetsOf } from './facet-resolution.ts';
 import { resourceOf } from './permission-evaluation.ts';
+import { accessRule } from './stereotypes.ts';
 
 /**
  * Field-level rules: who may see a field, and who may set, update or clear it. Policies decide
@@ -57,28 +58,30 @@ const OPERATIONS: readonly FieldOperation[] = ['view', 'set', 'update', 'clear']
 
 function ruleDef(name: string): DecoratorDef<FieldAccessRule> {
   return builtin(`leyyo.security.${name}`, () =>
-    registry.define<FieldAccessRule>({
-      fqn: `leyyo.security.${name}`,
-      targets: ['field'],
-      repeat: 'multiple',
-      inherit: 'inherit',
-      category: 'field',
-      tags: ['security', 'field-access'],
-      validate: (rule) => {
-        const values = [...(rule.permission ?? []), ...(rule.role ?? []), ...(rule.group ?? [])];
-        if (values.length === 0) {
-          throw new DeveloperError(
-            'leyyo.security.field-access.no-values',
-            `@${name} needs a permission, a role or a group`,
-            {
-              decorator: name,
-              hint: 'A field access rule lists who it applies to; with no permission, role or group it would match nobody.',
-              fix: `Give @${name} at least one of them, e.g. @${name}({ permission: ['orders.edit'] }) or @${name}({ role: ['admin'] }).`,
-            },
-          );
-        }
-      },
-    }),
+    accessRule(
+      registry.define<FieldAccessRule>({
+        fqn: `leyyo.security.${name}`,
+        targets: ['field'],
+        repeat: 'multiple',
+        inherit: 'inherit',
+        category: 'field',
+        tags: ['security', 'field-access'],
+        validate: (rule) => {
+          const values = [...(rule.permission ?? []), ...(rule.role ?? []), ...(rule.group ?? [])];
+          if (values.length === 0) {
+            throw new DeveloperError(
+              'leyyo.security.field-access.no-values',
+              `@${name} needs a permission, a role or a group`,
+              {
+                decorator: name,
+                hint: 'A field access rule lists who it applies to; with no permission, role or group it would match nobody.',
+                fix: `Give @${name} at least one of them, e.g. @${name}({ permission: ['orders.edit'] }) or @${name}({ role: ['admin'] }).`,
+              },
+            );
+          }
+        },
+      }),
+    ),
   );
 }
 

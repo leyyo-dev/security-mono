@@ -11,6 +11,7 @@ import {
   type AnyClass,
   type HandlerContext,
 } from '@leyyo/core';
+import { securityMiddleware } from './stereotypes.ts';
 import { RecordAccessConfig } from './config/record-access.config.ts';
 import { recordMarking, type RecordMarkers } from './record-markers.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
@@ -321,26 +322,32 @@ export const recordAccess: RecordAccess = new RecordAccessImpl();
 
 function authorizeDef(name: string, key: typeof QUERY_ACTION) {
   return builtin(`leyyo.security.${name}`, () =>
-    defineCheck<string>({
-      fqn: `leyyo.security.${name}`,
-      contexts: SECURED_CONTEXTS,
-      tags: ['security'],
-      // The subject source may read the claims and what IAM granted.
-      after: [Authenticate, LoadPermissions],
-      failure: FORBIDDEN,
-      validate: (action) => {
-        if (action.trim() === '') {
-          throw new DeveloperError('leyyo.security.record.no-action', `@${name} needs an action`, {
-            hint: 'The records are filtered by what the caller may do with them (see, update, ...).',
-            fix: `Name the action: @${name}('see').`,
-          });
-        }
-      },
-      defaultCallback: (ctx: HandlerContext, action: string) => {
-        ctx.set(key, action);
-        return true;
-      },
-    }),
+    securityMiddleware(
+      defineCheck<string>({
+        fqn: `leyyo.security.${name}`,
+        contexts: SECURED_CONTEXTS,
+        tags: ['security'],
+        // The subject source may read the claims and what IAM granted.
+        after: [Authenticate, LoadPermissions],
+        failure: FORBIDDEN,
+        validate: (action) => {
+          if (action.trim() === '') {
+            throw new DeveloperError(
+              'leyyo.security.record.no-action',
+              `@${name} needs an action`,
+              {
+                hint: 'The records are filtered by what the caller may do with them (see, update, ...).',
+                fix: `Name the action: @${name}('see').`,
+              },
+            );
+          }
+        },
+        defaultCallback: (ctx: HandlerContext, action: string) => {
+          ctx.set(key, action);
+          return true;
+        },
+      }),
+    ),
   );
 }
 

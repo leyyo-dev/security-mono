@@ -23,6 +23,7 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { authSchemes } from './auth-schemes.ts';
+import { securityMiddleware } from './stereotypes.ts';
 import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 import { isAcceptedMachine } from './token-checks.ts';
 
@@ -65,27 +66,29 @@ const anyOf = (have: readonly string[], wanted: readonly string[]): boolean =>
   wanted.some((w) => have.includes(w));
 
 const authenticateDef = builtin('leyyo.security.Authenticate', () =>
-  defineCheck<readonly string[] | undefined>({
-    fqn: 'leyyo.security.Authenticate',
-    contexts: SECURED_CONTEXTS,
-    tags: ['security'],
-    failure: UNAUTHENTICATED,
-    validate: (names) => {
-      if (names?.some((n) => n.trim() === '') === true) {
-        throw new DeveloperError(
-          'leyyo.security.auth.no-scheme',
-          '@Authenticate needs scheme names',
-          {
-            hint: 'Each value names a scheme of authSchemes (jwt, basic, api-key, ...).',
-            fix: "Name the schemes, or none for the defaults: @Authenticate('jwt', 'api-key') or @Authenticate().",
-          },
-        );
-      }
-    },
-    // The schemes decide; an application may still set its own callback once.
-    defaultCallback: (ctx: HandlerContext, names: readonly string[] | undefined) =>
-      authSchemes.authenticate(ctx, names ?? []),
-  }),
+  securityMiddleware(
+    defineCheck<readonly string[] | undefined>({
+      fqn: 'leyyo.security.Authenticate',
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      failure: UNAUTHENTICATED,
+      validate: (names) => {
+        if (names?.some((n) => n.trim() === '') === true) {
+          throw new DeveloperError(
+            'leyyo.security.auth.no-scheme',
+            '@Authenticate needs scheme names',
+            {
+              hint: 'Each value names a scheme of authSchemes (jwt, basic, api-key, ...).',
+              fix: "Name the schemes, or none for the defaults: @Authenticate('jwt', 'api-key') or @Authenticate().",
+            },
+          );
+        }
+      },
+      // The schemes decide; an application may still set its own callback once.
+      defaultCallback: (ctx: HandlerContext, names: readonly string[] | undefined) =>
+        authSchemes.authenticate(ctx, names ?? []),
+    }),
+  ),
 );
 /**
  * Reads and verifies the caller's credentials in one of the schemes (`@Authenticate('jwt',
@@ -97,16 +100,18 @@ export const Authenticate = authenticateDef.factory((...schemes: string[]) =>
 );
 
 const checkIssuerDef = builtin('leyyo.security.CheckIssuer', () =>
-  defineCheck<readonly string[]>({
-    fqn: 'leyyo.security.CheckIssuer',
-    contexts: SECURED_CONTEXTS,
-    tags: ['security'],
-    after: [Authenticate],
-    failure: UNAUTHENTICATED,
-    validate: nonEmpty('CheckIssuer'),
-    defaultCallback: (ctx: HandlerContext, issuers: readonly string[]) =>
-      anyOf(claimValues(ctx, 'iss'), issuers),
-  }),
+  securityMiddleware(
+    defineCheck<readonly string[]>({
+      fqn: 'leyyo.security.CheckIssuer',
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      after: [Authenticate],
+      failure: UNAUTHENTICATED,
+      validate: nonEmpty('CheckIssuer'),
+      defaultCallback: (ctx: HandlerContext, issuers: readonly string[]) =>
+        anyOf(claimValues(ctx, 'iss'), issuers),
+    }),
+  ),
 );
 /** The `iss` claim must be one of the issuers; 401 otherwise. */
 export const CheckIssuer = checkIssuerDef.factory((...issuers: string[]) =>
@@ -114,16 +119,18 @@ export const CheckIssuer = checkIssuerDef.factory((...issuers: string[]) =>
 );
 
 const checkAudienceDef = builtin('leyyo.security.CheckAudience', () =>
-  defineCheck<readonly string[]>({
-    fqn: 'leyyo.security.CheckAudience',
-    contexts: SECURED_CONTEXTS,
-    tags: ['security'],
-    after: [Authenticate],
-    failure: UNAUTHENTICATED,
-    validate: nonEmpty('CheckAudience'),
-    defaultCallback: (ctx: HandlerContext, audiences: readonly string[]) =>
-      anyOf(claimValues(ctx, 'aud'), audiences),
-  }),
+  securityMiddleware(
+    defineCheck<readonly string[]>({
+      fqn: 'leyyo.security.CheckAudience',
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      after: [Authenticate],
+      failure: UNAUTHENTICATED,
+      validate: nonEmpty('CheckAudience'),
+      defaultCallback: (ctx: HandlerContext, audiences: readonly string[]) =>
+        anyOf(claimValues(ctx, 'aud'), audiences),
+    }),
+  ),
 );
 /** The `aud` claim (a string or a list) must contain one of the audiences; 401 otherwise. */
 export const CheckAudience = checkAudienceDef.factory((...audiences: string[]) =>
@@ -131,17 +138,19 @@ export const CheckAudience = checkAudienceDef.factory((...audiences: string[]) =
 );
 
 const requireScopeDef = builtin('leyyo.security.RequireScope', () =>
-  defineCheck<readonly string[]>({
-    fqn: 'leyyo.security.RequireScope',
-    contexts: SECURED_CONTEXTS,
-    tags: ['security'],
-    repeat: 'multiple',
-    after: [Authenticate],
-    failure: FORBIDDEN,
-    validate: nonEmpty('RequireScope'),
-    defaultCallback: (ctx: HandlerContext, scopes: readonly string[]) =>
-      anyOf([...claimValues(ctx, 'scope'), ...claimValues(ctx, 'scp')], scopes),
-  }),
+  securityMiddleware(
+    defineCheck<readonly string[]>({
+      fqn: 'leyyo.security.RequireScope',
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      repeat: 'multiple',
+      after: [Authenticate],
+      failure: FORBIDDEN,
+      validate: nonEmpty('RequireScope'),
+      defaultCallback: (ctx: HandlerContext, scopes: readonly string[]) =>
+        anyOf([...claimValues(ctx, 'scope'), ...claimValues(ctx, 'scp')], scopes),
+    }),
+  ),
 );
 /**
  * One of the OAuth2 scopes (`scope` claim, space separated, or `scp` list) must be granted;
@@ -152,13 +161,15 @@ export const RequireScope = requireScopeDef.factory((...scopes: string[]) =>
 );
 
 const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
-  defineCheck({
-    fqn: 'leyyo.security.LoadPermissions',
-    contexts: SECURED_CONTEXTS,
-    tags: ['security'],
-    after: [Authenticate],
-    failure: FORBIDDEN,
-  }),
+  securityMiddleware(
+    defineCheck({
+      fqn: 'leyyo.security.LoadPermissions',
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      after: [Authenticate],
+      failure: FORBIDDEN,
+    }),
+  ),
 );
 /**
  * Loads what IAM grants the caller into `PERMISSIONS` and `ROLES`;
@@ -174,50 +185,54 @@ function listRule(
   after: typeof LoadPermissions,
 ) {
   const def = builtin(`leyyo.security.${name}`, () =>
-    defineCheck<readonly string[]>({
-      fqn: `leyyo.security.${name}`,
-      contexts: SECURED_CONTEXTS,
-      tags: ['security'],
-      repeat: 'multiple',
-      after: [after],
-      failure: FORBIDDEN,
-      validate: nonEmpty(name),
-      defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
-        if (!isDeny && isAcceptedMachine(ctx)) {
-          return true;
-        }
-        const matches = anyOf(ctx.find(list) ?? [], values);
-        return isDeny ? !matches : matches;
-      },
-    }),
+    securityMiddleware(
+      defineCheck<readonly string[]>({
+        fqn: `leyyo.security.${name}`,
+        contexts: SECURED_CONTEXTS,
+        tags: ['security'],
+        repeat: 'multiple',
+        after: [after],
+        failure: FORBIDDEN,
+        validate: nonEmpty(name),
+        defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
+          if (!isDeny && isAcceptedMachine(ctx)) {
+            return true;
+          }
+          const matches = anyOf(ctx.find(list) ?? [], values);
+          return isDeny ? !matches : matches;
+        },
+      }),
+    ),
   );
   return def.factory((...values: string[]) => def.decorate(values));
 }
 
 function permissionRule(name: string, isDeny: boolean) {
   const def = builtin(`leyyo.security.${name}`, () =>
-    defineCheck<readonly string[]>({
-      fqn: `leyyo.security.${name}`,
-      contexts: SECURED_CONTEXTS,
-      tags: ['security'],
-      repeat: 'multiple',
-      after: [LoadPermissions],
-      failure: FORBIDDEN,
-      // A `this:` permission needs the project group at start, not at the first call.
-      validate: (values) => {
-        nonEmpty(name)(values);
-        values.forEach((v) => permissionEvaluation.resolve(v));
-      },
-      // `permissionEvaluation` decides, with the `@Resource` of the class.
-      defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
-        if (!isDeny && isAcceptedMachine(ctx)) {
-          return true;
-        }
-        const resource = resourceOf(ctx.host);
-        const matches = values.some((v) => permissionEvaluation.allows(v, resource, ctx));
-        return isDeny ? !matches : matches;
-      },
-    }),
+    securityMiddleware(
+      defineCheck<readonly string[]>({
+        fqn: `leyyo.security.${name}`,
+        contexts: SECURED_CONTEXTS,
+        tags: ['security'],
+        repeat: 'multiple',
+        after: [LoadPermissions],
+        failure: FORBIDDEN,
+        // A `this:` permission needs the project group at start, not at the first call.
+        validate: (values) => {
+          nonEmpty(name)(values);
+          values.forEach((v) => permissionEvaluation.resolve(v));
+        },
+        // `permissionEvaluation` decides, with the `@Resource` of the class.
+        defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
+          if (!isDeny && isAcceptedMachine(ctx)) {
+            return true;
+          }
+          const resource = resourceOf(ctx.host);
+          const matches = values.some((v) => permissionEvaluation.allows(v, resource, ctx));
+          return isDeny ? !matches : matches;
+        },
+      }),
+    ),
   );
   return def.factory((...values: string[]) => def.decorate(values));
 }

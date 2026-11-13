@@ -87,8 +87,10 @@ export {
   RequireAmr,
   RequireAuthorizationDetails,
   RequireBoundToken,
+  RequireM2m,
   SkipTokenCheck,
   TokenNotBoundError,
+  UserTokenDeniedError,
   type TokenCheckFamily,
 } from './token-rules.ts';
 export {

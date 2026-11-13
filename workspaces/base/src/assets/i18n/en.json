@@ -15,6 +15,7 @@
     "MachineTokenDeniedError": "A signed-in user is needed",
     "MultipleCredentialsError": "Send the credentials of one scheme only",
     "PolicyDeniedError": "Not allowed to {{action}}",
-    "TokenNotBoundError": "A token bound to the client's key is needed"
+    "TokenNotBoundError": "A token bound to the client's key is needed",
+    "UserTokenDeniedError": "Only a service may call this"
   }
 }

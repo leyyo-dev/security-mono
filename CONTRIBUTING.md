@@ -19,6 +19,11 @@ English, JSDoc on every export, `.ts` extensions in relative imports, `import ty
 strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
 package's `src/fqn.ts` (`FQN.of('X')`, prefix `leyyo.security`), made with `leyyo g fqn leyyo.security -w base`.
 
+Stereotypes (`src/stereotypes.ts` of `base`): every middleware is wrapped in
+`securityMiddleware(...)` (`check:security`, `enricher:security`, `interceptor:security`), every
+field access decorator in `accessRule(...)` (`access`); `@Policy` gives its class the `policy`
+stereotype.
+
 ## Tests
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids

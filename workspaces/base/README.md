@@ -48,6 +48,10 @@ package) are set by their packages.
 | Fields         | `@CanView`, `@CanSet`, `@CanUpdate`, `@CanClear`, `@DenyView`, `@DenySet`, `@DenyUpdate`, `@DenyClear`      |
 | Open           | `@Public` (re-exported from leyyo/core)                                                                     |
 
+Each has its stereotype (`stereotypes` of leyyo/core): the middleware is `check:security`
+(`interceptor:security` for `@Authorize`, `enricher:security` for an enricher), a `@Policy` class
+is a `policy` (suffix `policy`, it wins over `service`), the field decorators are `access`.
+
 ## Authentication schemes
 
 `@Authenticate('jwt', 'api-key')` takes the one credential the call carries among the schemes it
@@ -121,6 +125,7 @@ Rules on the claims of the token, each 403 with its own error:
 | `@AllowOwnAudience()`                                | `aud` names this service (`SECURITY_RESOURCE_ID`)                         | `AudienceNotAllowedError`           |
 | `@AllowClient('web', 'mobile')`                      | the client (`azp`, else `client_id`) is listed                            | `ClientNotAllowedError`             |
 | `@DenyM2m()`                                         | the token is of a user, not a machine                                     | `MachineTokenDeniedError`           |
+| `@RequireM2m()`                                      | the token is of a machine (a service), not a user                         | `UserTokenDeniedError`              |
 | `@DenyDelegation()`                                  | the token has no `act` (RFC 8693)                                         | `DelegationDeniedError`             |
 | `@RequireAcr('medium')`                              | `acr` is at least this level of `SECURITY_ACR_LEVELS` (`low;medium;high`) | `AuthLevelTooLowError`              |
 | `@RequireAmr('mfa', 'hwk')`                          | `amr` has one of the methods (RFC 8176)                                   | `AuthMethodRequiredError`           |
@@ -133,7 +138,10 @@ is one without `sub` or with `sub` equal to the client, unless a product sets it
 (`tokenChecks.useMachineTest(...)`); `tokenChecks.useBindingVerifier((ctx, cnf) => ...)` checks
 the DPoP proof or the client certificate. `@AllowM2m()` lets a machine token pass the
 permission, role and group rules (a calling service has no user's rights); on the same target it
-conflicts with `@RequireAcr`, `@RequireAmr` and `@MaxAuthAge`, at startup.
+conflicts with `@RequireAcr`, `@RequireAmr` and `@MaxAuthAge`, at startup. `@RequireM2m()` makes
+a route for services only: a user's token is refused, whatever it is granted; it does not skip
+the permission rules (add `@AllowM2m()` for that) and conflicts with `@DenyM2m`, `@RequireAcr`,
+`@RequireAmr` and `@MaxAuthAge`.
 
 ## Gates
 

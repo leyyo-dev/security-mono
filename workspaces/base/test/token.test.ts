@@ -27,6 +27,7 @@ import {
   RequireAmr,
   RequireAuthorizationDetails,
   RequireBoundToken,
+  RequireM2m,
   SkipTokenCheck,
   tokenChecks,
 } from '@leyyo/security';
@@ -99,6 +100,12 @@ class MachineApi {
   @HasPermission('sync:run')
   plain(): string {
     return 'plain';
+  }
+
+  @Get('/internal')
+  @RequireM2m()
+  internal(): string {
+    return 'internal';
   }
 }
 
@@ -233,5 +240,41 @@ describe('[10.2] machine tokens', () => {
     }).toThrow(
       expect.objectContaining({ code: 'leyyo.core.decorator.conflict' }) as DeveloperError,
     );
+  });
+
+  it('[10.2.4] @RequireM2m takes a machine token only; a user is refused, whatever granted', async () => {
+    expect(await run('internal', { claims: { azp: 'sync-job' } }, MachineApi)).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await run('internal', { claims: { sub: 'sync-job', azp: 'sync-job' } }, MachineApi),
+    ).toMatchObject({ ok: true });
+    expect(await run('internal', { claims: user, perms: ['sync:run'] }, MachineApi)).toMatchObject({
+      status: 403,
+      body: { name: 'leyyo.security.UserTokenDeniedError' },
+    });
+    tokenChecks.useMachineTest((c) => c['gty'] === 'client-credentials');
+    expect(await run('internal', { claims: { azp: 'sync-job' } }, MachineApi)).toMatchObject({
+      status: 403,
+      body: { name: 'leyyo.security.UserTokenDeniedError' },
+    });
+  });
+
+  it('[10.2.5] @RequireM2m conflicts with @DenyM2m and the sign-in checks', () => {
+    for (const other of [DenyM2m(), MaxAuthAge(60)]) {
+      expect(() => {
+        @Api()
+        class Bad {
+          @RequireM2m()
+          @other
+          m(): string {
+            return 'm';
+          }
+        }
+        return Bad;
+      }).toThrow(
+        expect.objectContaining({ code: 'leyyo.core.decorator.conflict' }) as DeveloperError,
+      );
+    }
   });
 });

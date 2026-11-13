@@ -17,6 +17,7 @@ import {
   type DecoratorDef,
   type HandlerContext,
 } from '@leyyo/core';
+import { securityMiddleware } from './stereotypes.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
 
 /**
@@ -86,6 +87,7 @@ const policyDef = builtin('leyyo.security.Policy', () =>
     fqn: 'leyyo.security.Policy',
     targets: ['class'],
     inherit: 'none',
+    stereotype: 'policy',
     category: 'policy',
     tags: ['security'],
     validate: (record) => {
@@ -381,13 +383,15 @@ export class PolicyEngine implements PolicyView<object> {
 export const policy = new PolicyEngine();
 
 const loadSubjectDef = builtin('leyyo.security.LoadSubject', () =>
-  defineCheck({
-    fqn: 'leyyo.security.LoadSubject',
-    contexts: SECURED_CONTEXTS,
-    tags: ['security'],
-    after: [Authenticate, LoadPermissions],
-    failure: FORBIDDEN,
-  }),
+  securityMiddleware(
+    defineCheck({
+      fqn: 'leyyo.security.LoadSubject',
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      after: [Authenticate, LoadPermissions],
+      failure: FORBIDDEN,
+    }),
+  ),
 );
 /**
  * Builds the caller as policies see it and writes it to `SUBJECT`, once per call; `false`
@@ -411,42 +415,49 @@ interface AuthorizeSpec extends AuthorizeOptions {
 }
 
 const authorizeDef = builtin('leyyo.security.Authorize', () =>
-  defineInterceptor<AuthorizeSpec>({
-    fqn: 'leyyo.security.Authorize',
-    contexts: SECURED_CONTEXTS,
-    targets: ['method'],
-    inherit: 'override',
-    tags: ['security'],
-    validate: (spec) => {
-      if (spec.action === '') {
-        throw new DeveloperError('leyyo.security.policy.no-action', '@Authorize needs an action', {
-          hint: "@Authorize checks the handler's result for one action of the record's policy.",
-          fix: "Name the action: @Authorize('read'), or @Authorize('read', { record: Order }) for plain objects.",
-        });
-      }
-    },
-    callback: async (ctx: HandlerContext, spec: AuthorizeSpec, call: () => Promise<unknown>) => {
-      const result = await call();
-      if (result === undefined || result === null) {
-        return result;
-      }
-      // The engine refuses values that are not objects.
-      const view: PolicyView<object> = spec.record === undefined ? policy : policy.for(spec.record);
-      const subject = ctx.find(SUBJECT);
-      if (!Array.isArray(result)) {
-        await view.authorize(spec.action, result, subject);
-        return result;
-      }
-      const records: readonly object[] = result as unknown[] as object[];
-      if ((spec.list ?? 'filter') === 'filter') {
-        return view.filter(spec.action, records, subject);
-      }
-      for (const record of records) {
-        await view.authorize(spec.action, record, subject);
-      }
-      return records;
-    },
-  }),
+  securityMiddleware(
+    defineInterceptor<AuthorizeSpec>({
+      fqn: 'leyyo.security.Authorize',
+      contexts: SECURED_CONTEXTS,
+      targets: ['method'],
+      inherit: 'override',
+      tags: ['security'],
+      validate: (spec) => {
+        if (spec.action === '') {
+          throw new DeveloperError(
+            'leyyo.security.policy.no-action',
+            '@Authorize needs an action',
+            {
+              hint: "@Authorize checks the handler's result for one action of the record's policy.",
+              fix: "Name the action: @Authorize('read'), or @Authorize('read', { record: Order }) for plain objects.",
+            },
+          );
+        }
+      },
+      callback: async (ctx: HandlerContext, spec: AuthorizeSpec, call: () => Promise<unknown>) => {
+        const result = await call();
+        if (result === undefined || result === null) {
+          return result;
+        }
+        // The engine refuses values that are not objects.
+        const view: PolicyView<object> =
+          spec.record === undefined ? policy : policy.for(spec.record);
+        const subject = ctx.find(SUBJECT);
+        if (!Array.isArray(result)) {
+          await view.authorize(spec.action, result, subject);
+          return result;
+        }
+        const records: readonly object[] = result as unknown[] as object[];
+        if ((spec.list ?? 'filter') === 'filter') {
+          return view.filter(spec.action, records, subject);
+        }
+        for (const record of records) {
+          await view.authorize(spec.action, record, subject);
+        }
+        return records;
+      },
+    }),
+  ),
 );
 
 /**

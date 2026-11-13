@@ -10,6 +10,7 @@ import {
   type AnyClass,
   type HandlerContext,
 } from '@leyyo/core';
+import { securityMiddleware } from './stereotypes.ts';
 import type { PermissionScope } from './permission-evaluation.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
 
@@ -171,27 +172,29 @@ const gatesImpl = new GatesImpl();
 export const gates: Gates = gatesImpl;
 
 const gateDef = builtin('leyyo.security.Gate', () =>
-  defineCheck<readonly string[]>({
-    fqn: 'leyyo.security.Gate',
-    contexts: SECURED_CONTEXTS,
-    tags: ['security'],
-    repeat: 'multiple',
-    // A gate may read the claims and what IAM granted.
-    after: [Authenticate, LoadPermissions],
-    failure: FORBIDDEN,
-    validate: (names) => {
-      if (names.length === 0 || names.some((n) => n.trim() === '')) {
-        throw noName('@Gate');
-      }
-    },
-    defaultCallback: (ctx: HandlerContext, names: readonly string[]) => {
-      const closed = gatesImpl.closed(names, ctx);
-      if (closed !== undefined) {
-        throw new GateClosedError({ gate: closed });
-      }
-      return true;
-    },
-  }),
+  securityMiddleware(
+    defineCheck<readonly string[]>({
+      fqn: 'leyyo.security.Gate',
+      contexts: SECURED_CONTEXTS,
+      tags: ['security'],
+      repeat: 'multiple',
+      // A gate may read the claims and what IAM granted.
+      after: [Authenticate, LoadPermissions],
+      failure: FORBIDDEN,
+      validate: (names) => {
+        if (names.length === 0 || names.some((n) => n.trim() === '')) {
+          throw noName('@Gate');
+        }
+      },
+      defaultCallback: (ctx: HandlerContext, names: readonly string[]) => {
+        const closed = gatesImpl.closed(names, ctx);
+        if (closed !== undefined) {
+          throw new GateClosedError({ gate: closed });
+        }
+        return true;
+      },
+    }),
+  ),
 );
 
 /**
