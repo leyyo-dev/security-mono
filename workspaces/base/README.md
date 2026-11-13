@@ -161,7 +161,8 @@ caller that the product gives with `recordAccess.useSubject(({ action, cls, mark
 
 A class without record markers is not filtered. The ACL fields are `_auth.allowTokens`,
 `_auth.denyTokens`, `_auth.inheritLineage` and `_auth.lineage` by default
-(`RecordAccessConfig`, `SECURITY_RECORD_*`). At start an `@AuthorizeQuery` or `@AuthorizeRecord`
+(`RecordAccessConfig`, `SECURITY_RECORD_*`); `@leyyo/security-entity` indexes them as lists on
+every record collection. At start an `@AuthorizeQuery` or `@AuthorizeRecord`
 without a subject source (`leyyo.security.record.no-subject`) or a package applying them
 (`leyyo.security.record.no-applier`) fails.
 

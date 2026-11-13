@@ -71,5 +71,10 @@ class VoucherApi {
   find only the records that match them.
 - Only record classes with record markers (`@Owner`, `@Parent`, `@Classification`, `@Boundary`,
   `@Contains`) are filtered; what records show of their targets (views, pairs, portions) is not.
+- `install()` also gives `entitySchema` of `@leyyo/entity` the four token lists of the record ACL
+  (`allowTokens`, `denyTokens`, `inheritLineage`, `lineage` of `RecordAccessConfig`, `_auth.*` by
+  default), so `leyyo run entity.schema` makes a list index per list on every record collection
+  (`ix_<collection>_auth_allow_tokens`, ...), which the `intersects` conditions of the record rules
+  use. Install after the config is loaded, so a path set in `SECURITY_RECORD_*` is the one indexed.
 - At start, an `@AuthorizeQuery` or `@AuthorizeRecord` without `securityEntity.install()` or a
   subject source fails, so a filter is never silently missing.

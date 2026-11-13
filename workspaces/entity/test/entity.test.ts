@@ -13,7 +13,14 @@ import {
 } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
-import { Entity, entityStores, queryFilters, Repo, repositories } from '@leyyo/entity';
+import {
+  Entity,
+  entitySchema,
+  entityStores,
+  queryFilters,
+  Repo,
+  repositories,
+} from '@leyyo/entity';
 import { MemoryEntityStore } from '@leyyo/entity/testing';
 import {
   Authenticate,
@@ -105,6 +112,7 @@ afterAll(() => {
   cache.$testReset();
   repositories.$testReset();
   queryFilters.$testReset();
+  entitySchema.$testReset();
   recordAccess.$testReset();
 });
 
@@ -124,5 +132,30 @@ describe('[1.1] record rules on repositories', () => {
     }).toThrow(
       expect.objectContaining({ code: 'leyyo.security.record.applier-set' }) as DeveloperError,
     );
+  });
+});
+
+describe('[1.2] list indexes of the record ACL', () => {
+  it('[1.2.1] every record collection gets a list index per token list of the config', () => {
+    const notesPlan = entitySchema.plan().find((c) => c.collection === 'notes');
+    const lists = (notesPlan?.indexes ?? []).filter((i) => i.isList === true);
+    expect(lists.map((i) => i.fields)).toEqual([
+      ['acl.allowTokens'],
+      ['_auth.denyTokens'],
+      ['_auth.inheritLineage'],
+      ['_auth.lineage'],
+    ]);
+    expect(lists.map((i) => i.name)).toEqual([
+      'ix_notes_acl_allow_tokens',
+      'ix_notes_auth_deny_tokens',
+      'ix_notes_auth_inherit_lineage',
+      'ix_notes_auth_lineage',
+    ]);
+  });
+
+  it('[1.2.2] the plan text marks them as list indexes', () => {
+    const text = entitySchema.format(entitySchema.plan());
+    expect(text).toMatch(/ix_notes_acl_allow_tokens +list \(acl\.allowTokens\)/);
+    expect(text).toMatch(/ix_notes_auth_lineage +list \(_auth\.lineage\)/);
   });
 });
