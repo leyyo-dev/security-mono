@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   asl,
   AUTH_CLAIMS,
@@ -17,6 +16,7 @@ import {
   registry,
   ServiceUnavailableError,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
 import { Authenticate } from '@leyyo/security';
 import {
@@ -27,6 +27,7 @@ import {
   TokenInvalidError,
   TokenRevokedError,
 } from '@leyyo/security-jwt';
+import { vitestKit } from '@leyyo/test/vitest';
 
 class Probe {
   probe(): void {
@@ -163,29 +164,22 @@ describe('[1.2] jwtAuth.verify with a secret', () => {
 });
 
 describe('[1.3] jwtAuth.verify with a key set', () => {
-  let server: Server;
-  let url: string;
+  let jwk: jose.JWK;
   let privateKey: CryptoKey;
+  const server = vitestKit.useHttpServer(() => ({ body: { keys: [jwk] } }));
 
   beforeAll(async () => {
     const pair = await jose.generateKeyPair('RS256');
     privateKey = pair.privateKey;
-    const jwk = { ...(await jose.exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256' };
-    server = createServer((_req, res) => {
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ keys: [jwk] }));
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    url = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}/jwks`;
-  });
-
-  afterAll(() => {
-    server.close();
+    jwk = { ...(await jose.exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256' };
   });
 
   it('[1.3.1] verifies a token signed by a key of the set', async () => {
-    jwtAuth.settings.configure({ ...TRUST, jwksUrl: url, algorithms: ['RS256'] });
+    jwtAuth.settings.configure({
+      ...TRUST,
+      jwksUrl: `${server().url}/jwks`,
+      algorithms: ['RS256'],
+    });
     const token = await new jose.SignJWT({ sub: 'u2', iss: ISS, aud: AUD })
       .setProtectedHeader({ alg: 'RS256', kid: 'k1', typ: 'at+jwt' })
       .setExpirationTime('1h')
@@ -369,29 +363,24 @@ describe('[1.5] always-on token checks', () => {
 });
 
 describe('[1.6] the key set kept and refreshed', () => {
-  let server: Server;
-  let base: string;
+  let jwk: jose.JWK;
   let privateKey: CryptoKey;
   let mode: 'ok' | 'status' | 'text' = 'ok';
   let hits = 0;
+  const server = vitestKit.useHttpServer(() => {
+    hits += 1;
+    if (mode === 'status') {
+      return { status: 500, body: 'down' };
+    }
+    return mode === 'text'
+      ? { headers: { 'content-type': 'application/json' }, body: 'not json' }
+      : { body: { keys: [jwk] } };
+  });
 
   beforeAll(async () => {
     const pair = await jose.generateKeyPair('RS256');
     privateKey = pair.privateKey;
-    const jwk = { ...(await jose.exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256' };
-    server = createServer((_req, res) => {
-      hits += 1;
-      if (mode === 'status') {
-        res.statusCode = 500;
-        res.end('down');
-        return;
-      }
-      res.setHeader('Content-Type', 'application/json');
-      res.end(mode === 'text' ? 'not json' : JSON.stringify({ keys: [jwk] }));
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    base = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
+    jwk = { ...(await jose.exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256' };
   });
 
   afterEach(() => {
@@ -399,35 +388,31 @@ describe('[1.6] the key set kept and refreshed', () => {
     hits = 0;
   });
 
-  afterAll(() => {
-    server.close();
-  });
-
   const token = (): Promise<string> =>
     new jose.SignJWT({ sub: 'u3', iss: ISS, aud: AUD })
       .setProtectedHeader({ alg: 'RS256', kid: 'k1', typ: 'at+jwt' })
       .setExpirationTime('1h')
       .sign(privateKey);
-  const pause = (ms: number): Promise<void> =>
-    new Promise((resolve) => {
-      setTimeout(resolve, ms);
-    });
 
   it('[1.6.1] a key set answered with another status or no JSON is a ServiceUnavailableError', async () => {
     mode = 'status';
-    jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${base}/status` });
+    jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${server().url}/status` });
     await expect(jwtAuth.verify(await token())).rejects.toBeInstanceOf(ServiceUnavailableError);
     mode = 'text';
-    jwtAuth.settings.configure({ jwksUrl: `${base}/text` });
+    jwtAuth.settings.configure({ jwksUrl: `${server().url}/text` });
     await expect(jwtAuth.verify(await token())).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it('[1.6.2] while a refresh fails the last good set is used, and failed refreshes back off', async () => {
-    jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${base}/stale`, jwksCacheMaxAgeMs: 1 });
+    jwtAuth.settings.configure({
+      ...TRUST,
+      jwksUrl: `${server().url}/stale`,
+      jwksCacheMaxAgeMs: 1,
+    });
     expect((await jwtAuth.verify(await token())).sub).toBe('u3');
     expect(hits).toBe(1);
     mode = 'status';
-    await pause(5);
+    await testTool.settle(5);
     expect((await jwtAuth.verify(await token())).sub).toBe('u3');
     expect(hits).toBe(2);
     // Backing off: no fetch for a while, the kept set still answers.
@@ -437,7 +422,7 @@ describe('[1.6] the key set kept and refreshed', () => {
 
   it('[1.6.3] only one fetch runs at a time; past the stale period it is a ServiceUnavailableError', async () => {
     mode = 'status';
-    jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${base}/flight` });
+    jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${server().url}/flight` });
     const tokens = await Promise.all([token(), token(), token()]);
     const results = await Promise.allSettled(tokens.map((t) => jwtAuth.verify(t)));
     expect(hits).toBe(1);
@@ -448,13 +433,13 @@ describe('[1.6] the key set kept and refreshed', () => {
     }
     mode = 'ok';
     jwtAuth.settings.configure({
-      jwksUrl: `${base}/expired`,
+      jwksUrl: `${server().url}/expired`,
       jwksCacheMaxAgeMs: 1,
       jwksStaleMaxAgeMs: 1,
     });
     expect((await jwtAuth.verify(await token())).sub).toBe('u3');
     mode = 'status';
-    await pause(5);
+    await testTool.settle(5);
     await expect(jwtAuth.verify(await token())).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 });

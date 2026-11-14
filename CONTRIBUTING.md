@@ -29,6 +29,9 @@ stereotype.
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids
   (`[1.1.2] ...`).
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
+- The shared test helpers come from the registry: `guardSuite` of `@leyyo/test/vitest` is the
+  `guard.test.ts` of every driver, `vitestKit.useHttpServer` the key set server of the JWT tests;
+  `testTool` of `@leyyo/core/testing` gives the error and rejection readers and `settle(ms)`.
 
 ## Before committing
 

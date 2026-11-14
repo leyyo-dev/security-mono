@@ -8,7 +8,6 @@ import {
   Container,
   defineEndpoint,
   defineHost,
-  DeveloperError,
   Field,
   GROUPS,
   Key,
@@ -19,6 +18,7 @@ import {
   transform,
   type AccessCaller,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   CanClear,
   CanSet,
@@ -58,16 +58,6 @@ class Team {
 }
 
 const employee = (values: Partial<Employee>): Employee => Object.assign(new Employee(), values);
-
-/** The error `fn` throws; a test without one fails here. */
-function thrown(fn: () => unknown): unknown {
-  try {
-    fn();
-  } catch (e) {
-    return e;
-  }
-  throw new DeveloperError('test.no-error', 'nothing was thrown');
-}
 
 const hrAdmin: AccessCaller = { roles: ['hr-admin'] };
 
@@ -123,7 +113,7 @@ describe('[4.1] field rules', () => {
   });
 
   it('[4.1.4] authorize throws a 403 of the security group with the field names only', () => {
-    const error = thrown(() => {
+    const error = testTool.errorOf(() => {
       fieldAccess.authorize(Employee, employee({ salary: 100 }), { salary: 999 }, {});
     });
     expect(error).toBeInstanceOf(FieldAccessDeniedError);
@@ -161,10 +151,8 @@ describe('[4.1] field rules', () => {
       }
       return registry.decoratorsOf(Keyed);
     };
-    expect((thrown(keyed) as DeveloperError).code).toBe('leyyo.core.decorator.conflict');
-    expect((thrown(() => CanView({})) as DeveloperError).code).toBe(
-      'leyyo.security.field-access.no-values',
-    );
+    expect(testTool.codeOf(keyed)).toBe('leyyo.core.decorator.conflict');
+    expect(testTool.codeOf(() => CanView({}))).toBe('leyyo.security.field-access.no-values');
   });
 
   it('[4.1.7] a handler response follows the caller loaded by the security chain', async () => {

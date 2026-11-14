@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-entity",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "description": "Applies the record rules of the Leyyo security (@AuthorizeQuery, @AuthorizeRecord) to the repositories of @leyyo/entity, as conditions of their queries",
   "keywords": [
     "leyyo",
@@ -62,7 +62,7 @@
   },
   "devDependencies": {
     "@leyyo/cache": "^4.1.42",
-    "@leyyo/core": "^4.1.220",
+    "@leyyo/core": "^4.1.221",
     "@leyyo/entity": "^4.1.93",
     "@leyyo/security": "*"
   }

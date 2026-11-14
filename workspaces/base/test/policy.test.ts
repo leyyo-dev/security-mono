@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   compileHandler,
   Container,
-  DeveloperError,
   logger,
   PERMISSIONS,
   PipelineSettings,
   registry,
   type AnyClass,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   Allow,
   Authenticate,
@@ -75,16 +75,6 @@ class InvoicePolicy {
 const ada: PolicySubject = { userId: 'ada' };
 const admin: PolicySubject = { userId: 'root', isAdmin: true };
 
-/** The error thrown by `fn`; a test without one fails here. */
-async function thrown(fn: () => Promise<unknown>): Promise<unknown> {
-  try {
-    await fn();
-  } catch (e) {
-    return e;
-  }
-  throw new DeveloperError('test.no-error', 'nothing was thrown');
-}
-
 afterEach(() => {
   logger.$testReset();
 });
@@ -110,14 +100,17 @@ describe('[3.1] policy engine', () => {
     expect(policy.policyOf(RushOrder)).toBe(OrderPolicy);
     const row = { id: 3, ownerId: 'ada', status: 'open' as const };
     expect(await policy.for(Order).can('update', row, ada)).toBe(true);
-    const error = await thrown(() => policy.can('read', row, ada));
-    expect((error as DeveloperError).code).toBe('leyyo.security.policy.missing');
+    expect(await testTool.rejectionCodeOf(() => policy.can('read', row, ada))).toBe(
+      'leyyo.security.policy.missing',
+    );
   });
 
   it('[3.1.4] authorize throws a 403 of the security group and logs the denial', async () => {
     const lines = logger.$testCapture();
     await policy.authorize('read', new Order(1, 'ada'), ada);
-    const error = await thrown(() => policy.authorize('update', new Order(1, 'bob'), ada));
+    const error = await testTool.rejectionOf(() =>
+      policy.authorize('update', new Order(1, 'bob'), ada),
+    );
     expect(error).toBeInstanceOf(PolicyDeniedError);
     const denied = error as PolicyDeniedError;
     expect(denied.name).toBe('PolicyDeniedError');
@@ -138,11 +131,13 @@ describe('[3.1] policy engine', () => {
   });
 
   it('[3.1.6] refuses a missing subject, a rule without a boolean and empty rules', async () => {
-    const noSubject = await thrown(() => policy.can('read', new Order(1, 'ada')));
-    expect((noSubject as DeveloperError).code).toBe('leyyo.security.policy.no-subject');
+    expect(await testTool.rejectionCodeOf(() => policy.can('read', new Order(1, 'ada')))).toBe(
+      'leyyo.security.policy.no-subject',
+    );
     expect(policy.policyOf(Invoice)).toBe(InvoicePolicy);
-    const notBoolean = await thrown(() => policy.can('read', new Invoice(5), ada));
-    expect((notBoolean as DeveloperError).code).toBe('leyyo.security.policy.not-boolean');
+    expect(await testTool.rejectionCodeOf(() => policy.can('read', new Invoice(5), ada))).toBe(
+      'leyyo.security.policy.not-boolean',
+    );
     expect(() => Allow()).toThrow('@Allow needs at least one action');
     expect(() => Authorize('')).toThrow('@Authorize needs an action');
   });
