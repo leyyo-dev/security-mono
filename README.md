@@ -24,7 +24,7 @@
 
 Security of the Leyyo platform for Node.js: the security area and its providers, authentication schemes and the JWT scheme
 
-Workspaces (all share one version):
+Workspaces (each versions on its own):
 
 - `workspaces/base`: `@leyyo/security`, the base package (`x-be-component`).
 - `workspaces/jwt`: `@leyyo/security-jwt`, the `jwt` scheme (`x-be-component`).
