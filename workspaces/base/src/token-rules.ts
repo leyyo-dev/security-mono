@@ -4,6 +4,7 @@ import {
   config,
   defineCheck,
   DeveloperError,
+  lifecycleExtensions,
   ErrorDef,
   ForbiddenError,
   registry,
@@ -12,7 +13,8 @@ import {
 import { securityMiddleware } from './stereotypes.ts';
 import { SecurityConfig } from './config/security.config.ts';
 import { Authenticate, FORBIDDEN, SECURED_CONTEXTS } from './security.ts';
-import { AllowM2m, tokenChecks } from './token-checks.ts';
+import { AllowM2m, isMachineCall, noBindingVerifier, tokenChecks } from './token-checks.ts';
+import { claimTexts } from './claim-texts.ts';
 
 /** The families of the token checks, for `@SkipTokenCheck`. */
 export type TokenCheckFamily =
@@ -131,13 +133,6 @@ function claimsOf(ctx: HandlerContext): Readonly<Record<string, unknown>> {
   return ctx.find(AUTH_CLAIMS) ?? {};
 }
 
-function texts(value: unknown): readonly string[] {
-  if (typeof value === 'string') {
-    return [value];
-  }
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-}
-
 function settings(): SecurityConfig {
   return config.isLoaded ? config.get(SecurityConfig) : new SecurityConfig();
 }
@@ -174,7 +169,7 @@ const allowOwnAudienceDef = tokenCheck<undefined>(
   'audience',
   (_ctx, claims) => {
     const own = settings().resourceId;
-    if (own === '' || !texts(claims['aud']).includes(own)) {
+    if (own === '' || !claimTexts.of(claims['aud']).includes(own)) {
       throw new AudienceNotAllowedError();
     }
   },
@@ -188,7 +183,7 @@ const allowClientDef = tokenCheck<readonly string[]>(
   'AllowClient',
   'client',
   (_ctx, claims, clients) => {
-    const client = texts(claims['azp'] ?? claims['client_id'])[0];
+    const client = claimTexts.of(claims['azp'] ?? claims['client_id'])[0];
     if (client === undefined || !clients.includes(client)) {
       throw new ClientNotAllowedError();
     }
@@ -215,14 +210,15 @@ const denyM2mDef = tokenCheck<undefined>('DenyM2m', 'machine', (_ctx, claims) =>
 /** A machine token (no user) is refused: the route needs a user. 403 otherwise. */
 export const DenyM2m = denyM2mDef.factory(() => denyM2mDef.decorate(undefined));
 
-const requireM2mDef = tokenCheck<undefined>('RequireM2m', 'machine', (_ctx, claims) => {
-  if (!tokenChecks.isMachine(claims)) {
+const requireM2mDef = tokenCheck<undefined>('RequireM2m', 'machine', (ctx) => {
+  // A call without claims is not authenticated, so it is no machine.
+  if (!isMachineCall(ctx)) {
     throw new UserTokenDeniedError();
   }
 });
 /**
- * Only a machine token (a service, no user) is accepted; a user's token is refused with
- * `UserTokenDeniedError` (403), whatever it is granted. The opposite of `@DenyM2m`; it does not
+ * Only a machine token (a service, no user) is accepted; a user's token, and a call without
+ * claims, is refused with `UserTokenDeniedError` (403), whatever it is granted. The opposite of `@DenyM2m`; it does not
  * skip the permission rules, as `@AllowM2m` does.
  */
 export const RequireM2m = requireM2mDef.factory(() => requireM2mDef.decorate(undefined));
@@ -237,13 +233,35 @@ export const DenyDelegation = denyDelegationDef.factory(() =>
   denyDelegationDef.decorate(undefined),
 );
 
+/**
+ * The rank of a required level in `SECURITY_ACR_LEVELS`; a level not in the list is a mistake of
+ * the code or the config, never a level everyone reaches.
+ */
+function acrRankOf(level: string, levels: readonly string[]): number {
+  const rank = levels.indexOf(level);
+  if (rank < 0) {
+    throw new DeveloperError(
+      'leyyo.security.token.unknown-acr',
+      `@RequireAcr('${level}') names a level that SECURITY_ACR_LEVELS does not have`,
+      {
+        level,
+        levels: [...levels],
+        hint: 'The rule compares the acr of the token with the rank of the level in SECURITY_ACR_LEVELS; an unknown level has no rank, so the route refuses every call.',
+        fix: `Use one of ${levels.join(', ')} in @RequireAcr, or add ${level} to SECURITY_ACR_LEVELS (weakest first).`,
+      },
+    );
+  }
+  return rank;
+}
+
 const requireAcrDef = tokenCheck<string>(
   'RequireAcr',
   'acr',
   (_ctx, claims, level) => {
     const levels = settings().acrLevels;
-    const given = levels.indexOf(texts(claims['acr'])[0] ?? '');
-    if (given < 0 || given < levels.indexOf(level)) {
+    const needed = acrRankOf(level, levels);
+    const given = levels.indexOf(claimTexts.of(claims['acr'])[0] ?? '');
+    if (given < 0 || given < needed) {
       throw new AuthLevelTooLowError({ needed: level });
     }
   },
@@ -254,16 +272,24 @@ const requireAcrDef = tokenCheck<string>(
         fix: "Give the level: @RequireAcr('high').",
       });
     }
+    // Known now only when the config is loaded; at start and on every call otherwise.
+    if (config.isLoaded) {
+      acrRankOf(level, settings().acrLevels);
+    }
   },
 );
-/** The sign-in level (`acr`) is at least `level` in `SECURITY_ACR_LEVELS`; 403 otherwise. */
+/**
+ * The sign-in level (`acr`) is at least `level` in `SECURITY_ACR_LEVELS`; 403 otherwise. A level
+ * the list does not have is a `DeveloperError` (`leyyo.security.token.unknown-acr`): when the
+ * decorator runs if the config is loaded, else at start, else on the call (500); never a pass.
+ */
 export const RequireAcr = requireAcrDef.factory((level: string) => requireAcrDef.decorate(level));
 
 const requireAmrDef = tokenCheck<readonly string[]>(
   'RequireAmr',
   'amr',
   (_ctx, claims, methods) => {
-    const given = texts(claims['amr']);
+    const given = claimTexts.of(claims['amr']);
     if (!methods.some((m) => given.includes(m))) {
       throw new AuthMethodRequiredError({ methods: methods.join(',') });
     }
@@ -322,8 +348,9 @@ const requireBoundDef = tokenCheck<undefined>('RequireBoundToken', 'bound', (ctx
 });
 /**
  * The token is bound to a key of the client (`cnf`: DPoP `jkt`, RFC 9449, or mTLS `x5t#S256`, RFC
- * 8705), and the proof holds when a verifier is set (`tokenChecks.useBindingVerifier`); 403
- * otherwise.
+ * 8705), and its proof holds (`tokenChecks.useBindingVerifier`); 403 otherwise. The verifier is
+ * required: without one the route fails at start, and a call that still reaches the check fails
+ * with a `DeveloperError` (`leyyo.security.token.no-binding-verifier`), never a pass.
  */
 export const RequireBoundToken = requireBoundDef.factory(() => requireBoundDef.decorate(undefined));
 
@@ -363,3 +390,29 @@ export const RequireAuthorizationDetails = requireDetailsDef.factory((type: stri
 registry.get(AllowM2m).conflicts(RequireAcr, RequireAmr, MaxAuthAge);
 // Only machines and only users exclude each other; a machine has no sign-in to check either.
 registry.get(RequireM2m).conflicts(DenyM2m, RequireAcr, RequireAmr, MaxAuthAge);
+
+// At start the config is loaded: every level of `@RequireAcr` must be one of SECURITY_ACR_LEVELS.
+lifecycleExtensions.add({
+  name: 'leyyo.security.RequireAcr',
+  attach: () => {
+    const levels = settings().acrLevels;
+    for (const cls of registry.classesBy(requireAcrDef)) {
+      for (const entry of registry.decoratorsOf(cls, { def: requireAcrDef })) {
+        acrRankOf(entry.options as string, levels);
+      }
+    }
+    return () => undefined;
+  },
+});
+
+// At start: a route that requires a bound token needs the verifier of its proof.
+lifecycleExtensions.add({
+  name: 'leyyo.security.RequireBoundToken',
+  attach: () => {
+    const [cls] = registry.classesBy(requireBoundDef);
+    if (cls !== undefined && !tokenChecks.hasBindingVerifier) {
+      throw noBindingVerifier(cls.name);
+    }
+    return () => undefined;
+  },
+});

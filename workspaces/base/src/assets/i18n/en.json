@@ -17,5 +17,11 @@
     "PolicyDeniedError": "Not allowed to {{action}}",
     "TokenNotBoundError": "A token bound to the client's key is needed",
     "UserTokenDeniedError": "Only a service may call this"
+  },
+  "leyyo.security.FieldOperation": {
+    "view": "View",
+    "set": "Set",
+    "update": "Update",
+    "clear": "Clear"
   }
 }

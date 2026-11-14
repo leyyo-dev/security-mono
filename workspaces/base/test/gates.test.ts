@@ -1,14 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   AUTH_CLAIMS,
-  compileHandler,
   Container,
-  defineEndpoint,
-  defineHost,
   Injectable,
   lifecycleExtensions,
   PERMISSIONS,
-  PipelineSettings,
   registry,
   type AnyClass,
   type DeveloperError,
@@ -21,11 +17,9 @@ import {
   LoadPermissions,
   type GateQuestion,
 } from '@leyyo/security';
+import { httpFixture, invokeHandler } from './support.ts';
 
-const hostDef = defineHost({ fqn: 'gates-test.Api', context: 'http' });
-const Api = hostDef.factory(() => hostDef.decorate());
-const getDef = defineEndpoint<string>({ fqn: 'gates-test.Get', context: 'http' });
-const Get = getDef.factory((path: string) => getDef.decorate(path));
+const { Api, Get } = httpFixture('gates-test');
 
 type Raw = Record<string, unknown>;
 
@@ -52,10 +46,7 @@ class GateApi {
 }
 
 function run(member: string, raw: Raw, cls: AnyClass = GateApi) {
-  return compileHandler(cls, member, {
-    container: new Container({ classes: [cls] }),
-    pipeline: new PipelineSettings(),
-  }).invoke(raw);
+  return invokeHandler(cls, member, raw);
 }
 
 afterEach(() => {

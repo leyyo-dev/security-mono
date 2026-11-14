@@ -48,6 +48,9 @@ package) are set by their packages.
 | Fields         | `@CanView`, `@CanSet`, `@CanUpdate`, `@CanClear`, `@DenyView`, `@DenySet`, `@DenyUpdate`, `@DenyClear`      |
 | Open           | `@Public` (re-exported from leyyo/core)                                                                     |
 
+The operations of the field rules are the literal `FieldOperation` (`FieldOperationItems`:
+`view`, `set`, `update`, `clear`), registered as `leyyo.security.FieldOperation` with its texts.
+
 Each has its stereotype (`stereotypes` of leyyo/core): the middleware is `check:security`
 (`interceptor:security` for `@Authorize`, `enricher:security` for an enricher), a `@Policy` class
 is a `policy` (suffix `policy`, it wins over `service`), the field decorators are `access`.
@@ -105,6 +108,14 @@ gets the action and the group as its resource.
 
 The default compares names in `PERMISSIONS`; a product sets its own evaluator once
 (`permissionEvaluation.use((action, resource, scope) => ...)`), reading what it needs from the call.
+The `permission` values of the field rules (`@CanView`, `@DenyView`, ...) are decided the same
+way, with the `@Resource` of the DTO or record class.
+
+The permission, role and group rules need an authenticated caller. At start every one of them
+must have `@Authenticate` in its chain, as far as it is known there: the app
+(`pipeline.use(registry.get(Authenticate))`), the class or the method, with `@Public` dropping the
+app (on a class) or the app and the class (on a method); a rule on a class needs it on the class
+or the app. Otherwise it is a `DeveloperError` (`leyyo.security.auth.no-authentication`).
 
 ## Claims
 
@@ -115,6 +126,10 @@ Values are compared strictly; a list claim matches when one element does; dotted
 nested claims; a missing claim fails (`@DenyClaim` passes). Values are OR-ed, decorators AND-ed;
 `@SkipClaim('tier')` cancels the class rule of one claim on a method. The errors are
 `ClaimRequiredError` and `ClaimDeniedError` (403), with the claim name, never its value.
+
+`claimTexts.of(value)` reads the text values of a claim the way the checks do: a text alone or the
+texts of a list, empty texts and other types left out; schemes such as `@leyyo/security-jwt` use it
+for their own claims.
 
 ## Token checks
 
@@ -135,8 +150,14 @@ Rules on the claims of the token, each 403 with its own error:
 
 `@SkipTokenCheck('audience', 'acr')` cancels families of the class on a method. A machine token
 is one without `sub` or with `sub` equal to the client, unless a product sets its own test
-(`tokenChecks.useMachineTest(...)`); `tokenChecks.useBindingVerifier((ctx, cnf) => ...)` checks
-the DPoP proof or the client certificate. `@AllowM2m()` lets a machine token pass the
+(`tokenChecks.useMachineTest(...)`); a call without claims (not authenticated) is never a
+machine. `tokenChecks.useBindingVerifier((ctx, cnf) => ...)` checks the DPoP proof or the client
+certificate; `@RequireBoundToken()` needs it, since a `cnf` claim alone proves nothing: without a
+verifier the route fails at start, and a call that still reaches it fails with a `DeveloperError`
+(`leyyo.security.token.no-binding-verifier`, 500). A `@RequireAcr` level that
+`SECURITY_ACR_LEVELS` does not have is a `DeveloperError` (`leyyo.security.token.unknown-acr`): when
+the decorator runs if the config is loaded, else at start, else on the call; it never passes.
+`@AllowM2m()` lets a machine token pass the
 permission, role and group rules (a calling service has no user's rights); on the same target it
 conflicts with `@RequireAcr`, `@RequireAmr` and `@MaxAuthAge`, at startup. `@RequireM2m()` makes
 a route for services only: a user's token is refused, whatever it is granted; it does not skip
@@ -153,6 +174,15 @@ the first closed one. A grant may carry gates too: the product's evaluator asks
 `gates.passes(names, scope, action, resource)` for each allowing grant. A gate is synchronous: it
 reads the call (claims, permissions, what an enricher loaded). An unknown gate is a
 `DeveloperError` (`leyyo.security.gate.unknown`), at start for `@Gate`, when asked for a grant.
+
+## Policies
+
+`@Authorize('read')` checks the handler's result with the `@Policy` of its record class (or
+`{ record: Order }` for plain objects): a record must be allowed (`PolicyDeniedError`, 403), a
+list is filtered (`list: 'deny'` refuses it as a whole). A list answer `{ items, pagination }` is
+a list too: its `items` are checked and its `pagination` is kept as the handler gave it, so
+`total` still counts the records before the policy; a filter after the read cannot know the other
+pages. Where `total` must be right, filter in the query with `@AuthorizeQuery`.
 
 ## Record markers
 
@@ -183,7 +213,9 @@ caller that the product gives with `recordAccess.useSubject(({ action, cls, mark
 - the classification (`@Classification`) among the caller's;
 - the boundaries (`@Boundary`) inside one of the caller's terms (OR of terms, AND of models).
 
-A class without record markers is not filtered. The ACL fields are `_auth.allowTokens`,
+A class without record markers is filtered too: the subject source is asked (`'none'` reads no
+record) and the ACL tokens apply; only the owner, the classification and the boundaries need
+their markers. The ACL fields are `_auth.allowTokens`,
 `_auth.denyTokens`, `_auth.inheritLineage` and `_auth.lineage` by default
 (`RecordAccessConfig`, `SECURITY_RECORD_*`); `@leyyo/security-entity` indexes them as lists on
 every record collection. At start an `@AuthorizeQuery` or `@AuthorizeRecord`

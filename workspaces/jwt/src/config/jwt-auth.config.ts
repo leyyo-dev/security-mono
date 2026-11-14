@@ -20,11 +20,18 @@ export class JwtAuthConfig {
   @Field('string') jwksUrl = '';
   /** Time limit of fetching the key set. */
   @Field('integer') jwksTimeoutMs = 5000;
-  /** Shared secret of HS256 tokens. */
+  /** How long a fetched key set is used before it is fetched again (10 minutes). */
+  @Field('integer') jwksCacheMaxAgeMs = 600_000;
+  /**
+   * How long after that the last good key set is still used while fetching it fails (the
+   * identity provider is down); after it, tokens fail with 503 (1 hour).
+   */
+  @Field('integer') jwksStaleMaxAgeMs = 3_600_000;
+  /** Shared secret of HS256 tokens, at least 32 bytes. */
   @Field('string') @Secret() secret = '';
-  /** Accepted issuers (`iss`); empty: any. */
+  /** Accepted issuers (`iss`); required, empty (any) only on a local run (`IS_LOCAL`). */
   @Field('List<text>') issuers: string[] = [];
-  /** Accepted audiences (`aud`); empty: any. */
+  /** Accepted audiences (`aud`); required, empty (any) only on a local run (`IS_LOCAL`). */
   @Field('List<text>') audiences: string[] = [];
   /** Accepted clients (`azp`, else `client_id`); empty: any. */
   @Field('List<text>') allowedClients: string[] = [];

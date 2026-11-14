@@ -1,21 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  AUTH_CLAIMS,
-  compileHandler,
-  Container,
-  defineEndpoint,
-  defineHost,
-  PipelineSettings,
-  type AnyClass,
-  type DeveloperError,
-  type HandlerContext,
-} from '@leyyo/core';
+import { AUTH_CLAIMS, type AnyClass, type DeveloperError, type HandlerContext } from '@leyyo/core';
 import { Authenticate, authSchemes, CredentialsInvalidError } from '@leyyo/security';
+import { httpFixture, invokeHandler } from './support.ts';
 
-const hostDef = defineHost({ fqn: 'schemes-test.Api', context: 'http' });
-const Api = hostDef.factory(() => hostDef.decorate());
-const getDef = defineEndpoint<string>({ fqn: 'schemes-test.Get', context: 'http' });
-const Get = getDef.factory((path: string) => getDef.decorate(path));
+const { Api, Get } = httpFixture('schemes-test');
 
 type Raw = Record<string, string | undefined>;
 
@@ -48,10 +36,7 @@ class SchemeApi {
 }
 
 function run(member: string, raw: Raw, cls: AnyClass = SchemeApi) {
-  return compileHandler(cls, member, {
-    container: new Container({ classes: [cls] }),
-    pipeline: new PipelineSettings(),
-  }).invoke(raw);
+  return invokeHandler(cls, member, raw);
 }
 
 afterEach(() => {

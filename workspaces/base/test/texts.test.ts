@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, getFqn } from '@leyyo/core';
 import * as security from '@leyyo/security';
 
 const en = JSON.parse(
@@ -23,5 +23,11 @@ describe('[5.1] en texts', () => {
         true,
       );
     }
+  });
+
+  it('[5.1.2] every field operation is registered and has a text', () => {
+    expect(getFqn(security.FieldOperationItems)).toBe('leyyo.security.FieldOperation');
+    const texts = en['leyyo.security.FieldOperation'] ?? {};
+    expect(Object.keys(texts).sort()).toEqual([...security.FieldOperationItems].sort());
   });
 });

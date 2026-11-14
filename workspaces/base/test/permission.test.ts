@@ -3,8 +3,6 @@ import {
   asl,
   compileHandler,
   Container,
-  defineEndpoint,
-  defineHost,
   PERMISSIONS,
   PipelineSettings,
   registry,
@@ -13,11 +11,9 @@ import {
   type DeveloperError,
 } from '@leyyo/core';
 import { HasPermission, LoadPermissions, permissionEvaluation, Resource } from '@leyyo/security';
+import { httpFixture, invokeHandler } from './support.ts';
 
-const hostDef = defineHost({ fqn: 'permission-test.Api', context: 'http' });
-const Api = hostDef.factory(() => hostDef.decorate());
-const getDef = defineEndpoint<string>({ fqn: 'permission-test.Get', context: 'http' });
-const Get = getDef.factory((path: string) => getDef.decorate(path));
+const { Api, Get } = httpFixture('permission-test');
 
 interface Raw {
   readonly perms?: string[];
@@ -50,11 +46,7 @@ class PlainApi {
 }
 
 async function call(cls: typeof VoucherApi | typeof PlainApi, member: string, perms: string[]) {
-  const plan = compileHandler(cls, member, {
-    container: new Container({ classes: [cls] }),
-    pipeline: new PipelineSettings(),
-  });
-  return plan.invoke({ perms });
+  return invokeHandler(cls, member, { perms });
 }
 
 afterEach(() => {

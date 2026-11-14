@@ -1,5 +1,5 @@
 import { builtin, DeveloperError, registry, type AnyClass } from '@leyyo/core';
-import type { FieldOperation } from './field-access.ts';
+import type { FieldOperation } from './field-operation.ts';
 import type { PermissionScope } from './permission-evaluation.ts';
 
 /** What a facet resolver is asked. */

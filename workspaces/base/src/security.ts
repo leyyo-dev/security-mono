@@ -16,6 +16,8 @@ import {
   DeveloperError,
   ForbiddenError,
   GROUPS,
+  lifecycleExtensions,
+  pipeline,
   registry,
   ROLES,
   UnauthorizedError,
@@ -26,6 +28,7 @@ import { authSchemes } from './auth-schemes.ts';
 import { securityMiddleware } from './stereotypes.ts';
 import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 import { isAcceptedMachine } from './token-checks.ts';
+import { claimTexts } from './claim-texts.ts';
 
 /**
  * Contexts with a caller: incoming work that can carry credentials.
@@ -56,10 +59,9 @@ function nonEmpty(name: string) {
 
 function claimValues(ctx: HandlerContext, claim: string): readonly string[] {
   const value = ctx.find(AUTH_CLAIMS)?.[claim];
-  if (typeof value === 'string') {
-    return claim === 'scope' ? value.split(' ').filter((v) => v !== '') : [value];
-  }
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  return typeof value === 'string' && claim === 'scope'
+    ? value.split(' ').filter((v) => v !== '')
+    : claimTexts.of(value);
 }
 
 const anyOf = (have: readonly string[], wanted: readonly string[]): boolean =>
@@ -275,3 +277,56 @@ const publicDef = builtin('leyyo.security.Public', () =>
  * a class that of the app. Security decorators written below it still apply.
  */
 export const Public = publicDef.factory(() => publicDef.decorate());
+
+/** The rules that decide on what the caller is granted, so they need an authenticated caller. */
+const ACCESS_RULES = [HasPermission, DenyPermission, HasRole, DenyRole, HasGroup, DenyGroup];
+
+/**
+ * Checks at start that every permission, role and group rule has `@Authenticate` in its chain,
+ * as far as the chain is known here: the global `pipeline` (app), the class and the method, with
+ * `@Public` dropping the app (on a class) or the app and the class (on a method). A rule on a
+ * class needs `@Authenticate` on the class or the app.
+ * @throws {DeveloperError} `leyyo.security.auth.no-authentication`.
+ */
+function verifyAuthentication(): void {
+  const authenticate = registry.get(Authenticate);
+  const opens = registry.get(Public);
+  const isAppWide = pipeline.middleware.some((m) => m.def === authenticate);
+  for (const rule of ACCESS_RULES.map((r) => registry.get(r))) {
+    for (const cls of registry.classesBy(rule)) {
+      const has = (member: string | undefined): boolean =>
+        registry.decoratorsOf(cls, { def: authenticate }).some((e) => e.member === member);
+      const isPublic = (member: string | undefined): boolean =>
+        registry.decoratorsOf(cls, { def: opens }).some((e) => e.member === member);
+      const isClassCovered = has(undefined) || (isAppWide && !isPublic(undefined));
+      for (const { member } of registry.decoratorsOf(cls, { def: rule })) {
+        const isCovered =
+          member === undefined
+            ? isClassCovered
+            : has(member) || (!isPublic(member) && isClassCovered);
+        if (!isCovered) {
+          const where = member === undefined ? cls.name : `${cls.name}.${member}`;
+          throw new DeveloperError(
+            'leyyo.security.auth.no-authentication',
+            `${where} checks the caller's grants but does not authenticate the caller`,
+            {
+              where,
+              rule: rule.fqn,
+              hint: 'A permission, role or group rule decides on what an authenticated caller is granted; without @Authenticate in the chain an anonymous call reaches it.',
+              fix: `Put @Authenticate() on ${cls.name} (or on the method, under @Public), or add it for the app: pipeline.use(registry.get(Authenticate)).`,
+            },
+          );
+        }
+      }
+    }
+  }
+}
+
+// At start: a rule on the caller's grants never runs without authentication.
+lifecycleExtensions.add({
+  name: 'leyyo.security.Authenticate',
+  attach: () => {
+    verifyAuthentication();
+    return () => undefined;
+  },
+});

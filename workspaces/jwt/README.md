@@ -91,14 +91,27 @@ at startup, refuses ended sessions and revoked or used tokens with `TokenRevoked
 A call without the header gets 401. A token that cannot be accepted fails the call with its own
 error, all 401: `TokenExpiredError` (the front end refreshes and calls again) or
 `TokenInvalidError` (malformed, a wrong signature, `iss`, `aud`, `nbf` or the client). A key set
-that cannot be fetched is a `ServiceUnavailableError` (503). Permissions come from IAM through
+that cannot be fetched or read (a status other than 200, no JSON, no key set, a network error,
+the time limit) is a `ServiceUnavailableError` (503), never the token's fault.
+
+The key set is kept: it is fetched again after `SECURITY_JWT_JWKS_CACHE_MAX_AGE_MS`, and at once
+(at most every 30 seconds) for a token with an unknown `kid` (a key rotation). While fetching it
+fails (the identity provider is down), the last good set is still used for
+`SECURITY_JWT_JWKS_STALE_MAX_AGE_MS` more, failed fetches back off (1 second, doubling up to 60),
+and only one fetch runs at a time. Past the stale period, or with no set fetched yet, a token
+fails with 503. Permissions come from IAM through
 `@LoadPermissions`, never from the token.
 
 ## Settings
 
 Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for HS256,
 `SECURITY_JWT_SECRET`; without either, the first verification is a `DeveloperError`
-(`leyyo.security.jwt.no-key`).
+(`leyyo.security.jwt.no-key`). `SECURITY_JWT_ISSUERS` and `SECURITY_JWT_AUDIENCES` are required:
+empty, any issuer and any audience would be accepted (a token made for another service, or by
+another issuer), so outside a local run (`IS_LOCAL=true`) the first verification is a
+`ConfigValueError` naming the key; so is a `SECURITY_JWT_SECRET` shorter than 32 bytes. They are
+checked when a token is verified, since settings in code (`jwtAuth.settings.configure`) may come
+after the config is loaded.
 
 | Key                                    | Default         | What                                                                                                                     |
 | -------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -106,11 +119,13 @@ Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for H
 | `SECURITY_JWT_HEADER`                  | `Authorization` | the header read                                                                                                          |
 | `SECURITY_JWT_SCHEME`                  | `Bearer`        | its scheme                                                                                                               |
 | `SECURITY_JWT_QUERY`                   | `false`         | also takes the header from the query (`?--authorization=`), for WebSocket upgrades; tokens in URLs end up in access logs |
-| `SECURITY_JWT_JWKS_URL`                | empty           | the key set of the identity provider; kept and refreshed by jose                                                         |
+| `SECURITY_JWT_JWKS_URL`                | empty           | the key set of the identity provider; kept and refreshed (see above)                                                     |
 | `SECURITY_JWT_JWKS_TIMEOUT_MS`         | `5000`          | time limit of fetching it                                                                                                |
-| `SECURITY_JWT_SECRET`                  | empty           | shared secret of HS256 tokens; a secret, masked and removed from the environment                                         |
-| `SECURITY_JWT_ISSUERS`                 | empty           | accepted `iss`; empty: any                                                                                               |
-| `SECURITY_JWT_AUDIENCES`               | empty           | accepted `aud`; empty: any                                                                                               |
+| `SECURITY_JWT_JWKS_CACHE_MAX_AGE_MS`   | `600000`        | how long a fetched key set is used before it is fetched again                                                            |
+| `SECURITY_JWT_JWKS_STALE_MAX_AGE_MS`   | `3600000`       | how long after that the last good key set is used while fetching it fails                                                |
+| `SECURITY_JWT_SECRET`                  | empty           | shared secret of HS256 tokens, at least 32 bytes; a secret, masked and removed from the environment                      |
+| `SECURITY_JWT_ISSUERS`                 | empty           | accepted `iss`; required, empty (any) only on a local run (`IS_LOCAL`)                                                   |
+| `SECURITY_JWT_AUDIENCES`               | empty           | accepted `aud`; required, empty (any) only on a local run (`IS_LOCAL`)                                                   |
 | `SECURITY_JWT_ALLOWED_CLIENTS`         | empty           | accepted `azp` / `client_id`; empty: any                                                                                 |
 | `SECURITY_JWT_ALGORITHMS`              | empty           | accepted algorithms (`RS256;ES256`)                                                                                      |
 | `SECURITY_JWT_TYPES`                   | `at+jwt`        | accepted `typ` (RFC 9068), `application/` optional; empty: any                                                           |

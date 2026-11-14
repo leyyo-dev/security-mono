@@ -1,28 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import {
-  AUTH_CLAIMS,
-  compileHandler,
-  Container,
-  defineEndpoint,
-  defineHost,
-  PipelineSettings,
-  registry,
-  type AnyClass,
-  type DeveloperError,
-} from '@leyyo/core';
+import { AUTH_CLAIMS, registry, type AnyClass, type DeveloperError } from '@leyyo/core';
 import {
   AllowClaim,
   Authenticate,
   CheckClaim,
+  claimTexts,
   DenyClaim,
   RequireClaim,
   SkipClaim,
 } from '@leyyo/security';
+import { httpFixture, invokeHandler } from './support.ts';
 
-const hostDef = defineHost({ fqn: 'claims-test.Api', context: 'http' });
-const Api = hostDef.factory(() => hostDef.decorate());
-const getDef = defineEndpoint<string>({ fqn: 'claims-test.Get', context: 'http' });
-const Get = getDef.factory((path: string) => getDef.decorate(path));
+const { Api, Get } = httpFixture('claims-test');
 
 registry.get(Authenticate).setCallback((ctx) => {
   ctx.set(AUTH_CLAIMS, (ctx.raw as Record<string, unknown> | undefined) ?? {});
@@ -55,10 +44,7 @@ class ClaimApi {
 }
 
 function run(member: string, claims: Record<string, unknown>, cls: AnyClass = ClaimApi) {
-  return compileHandler(cls, member, {
-    container: new Container({ classes: [cls] }),
-    pipeline: new PipelineSettings(),
-  }).invoke(claims);
+  return invokeHandler(cls, member, claims);
 }
 
 describe('[9.1] claim rules', () => {
@@ -101,5 +87,15 @@ describe('[9.1] claim rules', () => {
     expect(() => RequireClaim('')).toThrow(
       expect.objectContaining({ code: 'leyyo.security.claim.no-name' }) as DeveloperError,
     );
+  });
+});
+
+describe('[9.2] claim texts', () => {
+  it('[9.2.1] a text alone or the texts of a list; empty texts and other types are left out', () => {
+    expect(claimTexts.of('a')).toEqual(['a']);
+    expect(claimTexts.of('')).toEqual([]);
+    expect(claimTexts.of(['a', 1, '', 'b'])).toEqual(['a', 'b']);
+    expect(claimTexts.of(undefined)).toEqual([]);
+    expect(claimTexts.of({ a: 'b' })).toEqual([]);
   });
 });

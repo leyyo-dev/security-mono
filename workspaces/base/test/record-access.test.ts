@@ -1,14 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  AUTH_CLAIMS,
-  compileHandler,
-  Container,
-  defineEndpoint,
-  defineHost,
-  PipelineSettings,
-  registry,
-  type DeveloperError,
-} from '@leyyo/core';
+import { AUTH_CLAIMS, registry, type DeveloperError } from '@leyyo/core';
 import {
   Authenticate,
   AuthorizeQuery,
@@ -21,11 +12,9 @@ import {
   type RecordQuestion,
   type RecordSubject,
 } from '@leyyo/security';
+import { httpFixture, invokeHandler } from './support.ts';
 
-const hostDef = defineHost({ fqn: 'record-access-test.Api', context: 'http' });
-const Api = hostDef.factory(() => hostDef.decorate());
-const getDef = defineEndpoint<string>({ fqn: 'record-access-test.Get', context: 'http' });
-const Get = getDef.factory((path: string) => getDef.decorate(path));
+const { Api, Get } = httpFixture('record-access-test');
 
 registry.get(Authenticate).setCallback((ctx) => {
   ctx.set(AUTH_CLAIMS, { sub: 'u1' });
@@ -61,10 +50,7 @@ class VoucherApi {
 }
 
 function run(member: string) {
-  return compileHandler(VoucherApi, member, {
-    container: new Container({ classes: [VoucherApi] }),
-    pipeline: new PipelineSettings(),
-  }).invoke({});
+  return invokeHandler(VoucherApi, member, {});
 }
 
 let subject: RecordSubject | 'all' | 'none' = {};
@@ -151,7 +137,7 @@ describe('[14.1] record conditions', () => {
     ]);
   });
 
-  it('[14.1.3] none, all, no classification, no term; a class without markers is not ruled', async () => {
+  it('[14.1.3] none, all, no classification, no term', async () => {
     useSubject();
     subject = 'none';
     expect(await recordAccess.conditions('see', Voucher)).toBe('none');
@@ -166,8 +152,6 @@ describe('[14.1] record conditions', () => {
     // A term on a model the record does not carry does not restrict it.
     subject = { boundaries: [{ location: ['l1'] }, { region: ['r1'] }] };
     expect(await recordAccess.conditions('see', Voucher)).toHaveLength(1);
-    expect(await recordAccess.conditions('see', Plain)).toBeUndefined();
-    expect(asked.some((q) => q.cls === Plain)).toBe(false);
   });
 
   it('[14.1.4] a subject source is needed, set once', async () => {
@@ -180,6 +164,26 @@ describe('[14.1] record conditions', () => {
     }).toThrow(
       expect.objectContaining({ code: 'leyyo.security.record.subject-set' }) as DeveloperError,
     );
+  });
+
+  it('[14.1.5] a class without markers is still ruled: the subject source and the ACL tokens', async () => {
+    useSubject();
+    subject = 'none';
+    expect(await recordAccess.conditions('see', Plain)).toBe('none');
+    expect(asked.some((q) => q.cls === Plain)).toBe(true);
+    subject = 'all';
+    expect(await recordAccess.conditions('see', Plain)).toBeUndefined();
+    subject = { user: 'u1', tokens: ['viewer~u1'], classifications: ['public'] };
+    expect(await recordAccess.conditions('see', Plain)).toEqual([
+      {
+        or: [
+          [{ path: '_auth.allowTokens', op: 'undefined' }],
+          [{ path: '_auth.allowTokens', op: 'empty-array' }],
+          [{ path: '_auth.allowTokens', op: 'intersects', values: ['viewer~u1'] }],
+        ],
+      },
+      notIn('_auth.denyTokens', ['viewer~u1']),
+    ]);
   });
 });
 

@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   compileHandler,
   Container,
-  defineEndpoint,
-  defineHost,
   DeveloperError,
   logger,
   PERMISSIONS,
@@ -24,6 +22,7 @@ import {
   SUBJECT,
   type PolicySubject,
 } from '@leyyo/security';
+import { httpFixture, invokeHandler } from './support.ts';
 
 declare module '@leyyo/security' {
   interface PolicySubject {
@@ -149,10 +148,7 @@ describe('[3.1] policy engine', () => {
   });
 });
 
-const hostDef = defineHost({ fqn: 'policy-test.Api', context: 'http' });
-const Api = hostDef.factory(() => hostDef.decorate());
-const getDef = defineEndpoint<string>({ fqn: 'policy-test.Get', context: 'http' });
-const Get = getDef.factory((path: string) => getDef.decorate(path));
+const { Api, Get } = httpFixture('policy-test');
 
 interface Raw {
   readonly userId?: string;
@@ -200,11 +196,40 @@ class OrderApi {
   }
 }
 
+interface Page<T> {
+  readonly items: T[];
+  readonly pagination: { readonly limit: number; readonly offset: number; readonly total: number };
+}
+
+@Api()
+@Authenticate()
+@LoadSubject()
+@LoadPermissions()
+class PageApi {
+  @Get('/orders/page')
+  @Authorize('read')
+  page(): Page<Order> {
+    return { items: ORDERS, pagination: { limit: 10, offset: 0, total: 3 } };
+  }
+
+  @Get('/rows/page')
+  @Authorize('read', { record: Order })
+  rows(): Page<object> {
+    return {
+      items: [{ ownerId: 'ada' }, { ownerId: 'bob' }],
+      pagination: { limit: 10, offset: 0, total: 2 },
+    };
+  }
+
+  @Get('/orders/page/strict')
+  @Authorize('read', { list: 'deny' })
+  strict(): Page<Order> {
+    return { items: ORDERS, pagination: { limit: 10, offset: 0, total: 3 } };
+  }
+}
+
 function run(member: string, raw: Raw, cls: AnyClass = OrderApi) {
-  return compileHandler(cls, member, {
-    container: new Container({ classes: [cls] }),
-    pipeline: new PipelineSettings(),
-  }).invoke(raw);
+  return invokeHandler(cls, member, raw);
 }
 
 describe('[3.2] @Authorize and @LoadSubject', () => {
@@ -241,5 +266,18 @@ describe('[3.2] @Authorize and @LoadSubject', () => {
       ok: true,
       body: [{ ownerId: 'bob' }],
     });
+  });
+
+  it('[3.2.5] a list answer { items, pagination } is filtered by its items; the pagination is kept', async () => {
+    const page = await run('page', { userId: 'ada' }, PageApi);
+    expect(page.ok).toBe(true);
+    const body = (page.ok ? page.body : undefined) as Page<Order> | undefined;
+    expect(body?.items.map((o) => o.id)).toEqual([1, 3]);
+    expect(body?.pagination).toEqual({ limit: 10, offset: 0, total: 3 });
+    expect(await run('rows', { userId: 'bob' }, PageApi)).toMatchObject({
+      ok: true,
+      body: { items: [{ ownerId: 'bob' }] },
+    });
+    expect(await run('strict', { userId: 'ada' }, PageApi)).toMatchObject({ status: 403 });
   });
 });

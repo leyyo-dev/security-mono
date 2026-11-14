@@ -1,4 +1,5 @@
 import './guard.ts';
+import './literals.ts';
 
 export {
   Authenticate,
@@ -28,6 +29,8 @@ export {
   type PolicySubject,
   type PolicyView,
 } from './policy.ts';
+export { claimTexts } from './claim-texts.ts';
+export { FieldOperationItems, type FieldOperation } from './field-operation.ts';
 export {
   CanClear,
   CanSet,
@@ -41,7 +44,6 @@ export {
   FieldAccessDeniedError,
   FieldAccessEngine,
   type FieldAccessRule,
-  type FieldOperation,
 } from './field-access.ts';
 export { securityHooks, type SecurityHooks } from './hooks.ts';
 export {

@@ -29,6 +29,8 @@ import {
   fieldAccess,
   FieldAccessDeniedError,
   LoadPermissions,
+  permissionEvaluation,
+  Resource,
 } from '@leyyo/security';
 
 class Employee {
@@ -195,5 +197,46 @@ describe('[4.1] field rules', () => {
       ok: true,
       body: { salary: 100 },
     });
+  });
+
+  it('[4.1.8] a permission of a field rule is decided as for @HasPermission: glo:, this:, @Resource', () => {
+    permissionEvaluation.$testUseProject('hr');
+    try {
+      @Resource('payroll')
+      class Payslip {
+        @Field('number')
+        @DenyView({ permission: ['audit'] })
+        @DenyUpdate({ permission: ['this:freeze'] })
+        net?: number;
+      }
+      expect(fieldAccess.canView(Payslip, 'net', { permissions: ['glo:audit'] })).toBe(false);
+      expect(fieldAccess.canView(Payslip, 'net', { permissions: ['payroll:audit'] })).toBe(false);
+      expect(fieldAccess.canView(Payslip, 'net', { permissions: ['audit'] })).toBe(true);
+      const before = Object.assign(new Payslip(), { net: 1 });
+      expect(
+        fieldAccess.check(Payslip, before, { net: 2 }, { permissions: ['hr:freeze'] }),
+      ).toEqual(['net']);
+      expect(fieldAccess.check(Payslip, before, { net: 2 }, {})).toEqual([]);
+    } finally {
+      permissionEvaluation.$testReset();
+    }
+  });
+
+  it('[4.1.9] an unchanged object is no update, whatever the order of its keys', () => {
+    expect(fieldAccess.operationOf({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 })).toBe(
+      undefined,
+    );
+    expect(fieldAccess.operationOf({ a: 1, b: undefined }, { a: 1 })).toBeUndefined();
+    expect(fieldAccess.operationOf([1, 2], [2, 1])).toBe('update');
+    expect(fieldAccess.operationOf({ a: 1 }, { a: 1, b: 2 })).toBe('update');
+    expect(fieldAccess.operationOf(new Date(5), new Date(5))).toBeUndefined();
+    expect(fieldAccess.operationOf(new Date(5), new Date(6))).toBe('update');
+    const loop: Record<string, unknown> = { a: 1 };
+    loop['self'] = loop;
+    expect(fieldAccess.operationOf(loop, { a: 1, self: {} })).toBe('update');
+    const record = { salary: 1, title: { en: 'dev', tr: 'gel' } };
+    expect(fieldAccess.check(Employee, record, { title: { tr: 'gel', en: 'dev' } }, {})).toEqual(
+      [],
+    );
   });
 });

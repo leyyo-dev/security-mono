@@ -1,17 +1,15 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
+  type AnyClass,
   AUTH_CLAIMS,
-  compileHandler,
   config,
   Container,
-  defineEndpoint,
-  defineHost,
-  PERMISSIONS,
-  PipelineSettings,
-  registry,
-  type AnyClass,
-  type ConfigSource,
   type DeveloperError,
+  envSource,
+  lifecycleExtensions,
+  PERMISSIONS,
+  pipeline,
+  registry,
 } from '@leyyo/core';
 import {
   AllowClient,
@@ -23,6 +21,7 @@ import {
   HasPermission,
   LoadPermissions,
   MaxAuthAge,
+  Public,
   RequireAcr,
   RequireAmr,
   RequireAuthorizationDetails,
@@ -31,11 +30,9 @@ import {
   SkipTokenCheck,
   tokenChecks,
 } from '@leyyo/security';
+import { httpFixture, invokeHandler } from './support.ts';
 
-const hostDef = defineHost({ fqn: 'token-test.Api', context: 'http' });
-const Api = hostDef.factory(() => hostDef.decorate());
-const getDef = defineEndpoint<string>({ fqn: 'token-test.Get', context: 'http' });
-const Get = getDef.factory((path: string) => getDef.decorate(path));
+const { Api, Get } = httpFixture('token-test');
 
 interface Raw {
   readonly claims?: Record<string, unknown>;
@@ -109,22 +106,53 @@ class MachineApi {
   }
 }
 
-function run(member: string, raw: Raw, cls: AnyClass = TokenApi) {
-  return compileHandler(cls, member, {
-    container: new Container({ classes: [cls] }),
-    pipeline: new PipelineSettings(),
-  }).invoke(raw);
+// No @Authenticate: its calls have no claims.
+@Api()
+@LoadPermissions()
+class AnonApi {
+  @Get('/anon/sync')
+  @AllowM2m()
+  @HasPermission('sync:run')
+  sync(): string {
+    return 'sync';
+  }
+
+  @Get('/anon/internal')
+  @RequireM2m()
+  internal(): string {
+    return 'internal';
+  }
 }
 
-function source(values: Record<string, unknown>): ConfigSource {
-  return { name: 'env', keys: () => Object.keys(values), get: (key) => values[key] };
+// Decorated before the config is loaded, so its unknown level is found at start or on the call.
+@Api()
+@Authenticate()
+class AcrApi {
+  @Get('/acr')
+  @RequireAcr('ultra')
+  acr(): string {
+    return 'acr';
+  }
+}
+
+function extension(name: string): () => void {
+  return () => {
+    lifecycleExtensions
+      .list()
+      .find((e) => e.name === name)
+      ?.attach(new Container({ classes: [] }));
+  };
+}
+
+function run(member: string, raw: Raw, cls: AnyClass = TokenApi) {
+  return invokeHandler(cls, member, raw);
 }
 
 const user = { sub: 'u1', azp: 'web', aud: ['orders'] };
 const now = (): number => Math.floor(Date.now() / 1000);
 
 beforeAll(() => {
-  config.load({ sources: [source({ SECURITY_RESOURCE_ID: 'orders' })] });
+  config.load({ sources: [envSource({ env: { SECURITY_RESOURCE_ID: 'orders' } })] });
 });
 
 afterEach(() => {
@@ -169,6 +197,7 @@ describe('[10.1] token rules', () => {
   });
 
   it('[10.1.3] a bound token with authorization details; the proof verifier decides', async () => {
+    tokenChecks.useBindingVerifier((_ctx, cnf) => cnf['jkt'] === 'thumb');
     const ok = {
       ...user,
       cnf: { jkt: 'thumb' },
@@ -181,8 +210,7 @@ describe('[10.1] token rules', () => {
     expect(
       await run('bound', { claims: { ...ok, authorization_details: [{ type: 'account' }] } }),
     ).toMatchObject({ body: { name: 'leyyo.security.AuthorizationDetailsRequiredError' } });
-    tokenChecks.useBindingVerifier(() => false);
-    expect(await run('bound', { claims: ok })).toMatchObject({
+    expect(await run('bound', { claims: { ...ok, cnf: { jkt: 'other' } } })).toMatchObject({
       body: { name: 'leyyo.security.TokenNotBoundError' },
     });
   });
@@ -198,6 +226,36 @@ describe('[10.1] token rules', () => {
     expect(() => MaxAuthAge(0)).toThrow(
       expect.objectContaining({ code: 'leyyo.security.token.invalid-age' }) as DeveloperError,
     );
+  });
+
+  it('[10.1.6] a level SECURITY_ACR_LEVELS does not have never passes: at the decorator, at start, on the call', async () => {
+    expect(() => RequireAcr('ultra')).toThrow(
+      expect.objectContaining({ code: 'leyyo.security.token.unknown-acr' }) as DeveloperError,
+    );
+    expect(extension('leyyo.security.RequireAcr')).toThrow(
+      expect.objectContaining({ code: 'leyyo.security.token.unknown-acr' }) as DeveloperError,
+    );
+    expect(await run('acr', { claims: { ...user, acr: 'high' } }, AcrApi)).toMatchObject({
+      ok: false,
+      status: 500,
+    });
+  });
+
+  it('[10.1.7] a bound token needs a binding verifier: at start and on the call', async () => {
+    const ok = {
+      ...user,
+      cnf: { jkt: 'thumb' },
+      authorization_details: [{ type: 'payment_initiation' }],
+    };
+    expect(await run('bound', { claims: ok })).toMatchObject({ ok: false, status: 500 });
+    expect(extension('leyyo.security.RequireBoundToken')).toThrow(
+      expect.objectContaining({
+        code: 'leyyo.security.token.no-binding-verifier',
+      }) as DeveloperError,
+    );
+    tokenChecks.useBindingVerifier(() => true);
+    extension('leyyo.security.RequireBoundToken')();
+    expect(await run('bound', { claims: ok })).toMatchObject({ ok: true });
   });
 });
 
@@ -275,6 +333,45 @@ describe('[10.2] machine tokens', () => {
       }).toThrow(
         expect.objectContaining({ code: 'leyyo.core.decorator.conflict' }) as DeveloperError,
       );
+    }
+  });
+
+  it('[10.2.6] a call without claims is never a machine: @AllowM2m and @RequireM2m refuse it', async () => {
+    expect(await run('sync', {}, AnonApi)).toMatchObject({ status: 403 });
+    expect(await run('internal', {}, AnonApi)).toMatchObject({
+      status: 403,
+      body: { name: 'leyyo.security.UserTokenDeniedError' },
+    });
+  });
+
+  it('[10.2.7] at start a permission, role or group rule needs @Authenticate in its chain', () => {
+    const check = extension('leyyo.security.Authenticate');
+    expect(check).toThrow(
+      expect.objectContaining({
+        code: 'leyyo.security.auth.no-authentication',
+        params: expect.objectContaining({ where: 'AnonApi.sync' }) as unknown,
+      }) as DeveloperError,
+    );
+    pipeline.use(registry.get(Authenticate));
+    try {
+      check();
+      @Api()
+      class OpenApi {
+        @Get('/opened')
+        @Public()
+        @HasPermission('sync:run')
+        opened(): string {
+          return 'opened';
+        }
+      }
+      expect(check).toThrow(
+        expect.objectContaining({
+          params: expect.objectContaining({ where: 'OpenApi.opened' }) as unknown,
+        }) as DeveloperError,
+      );
+      expect(OpenApi.name).toBe('OpenApi');
+    } finally {
+      pipeline.$testReset();
     }
   });
 });

@@ -11,14 +11,20 @@ export interface TokenChecks {
   /** Whether the claims are of a machine. */
   isMachine(claims: Readonly<Record<string, unknown>>): boolean;
   /**
-   * Verifies the proof of a bound token (a DPoP proof, the client certificate of mTLS); without
-   * it `@RequireBoundToken` checks only that the token is bound (`cnf`).
+   * Verifies the proof of a bound token (a DPoP proof, the client certificate of mTLS), for
+   * `@RequireBoundToken`, which needs one: a `cnf` claim alone proves nothing, since anyone who
+   * holds the token can send it.
    * @throws {DeveloperError} `leyyo.security.token.binding-verifier-set` when one is set.
    */
   useBindingVerifier(
     verify: (ctx: HandlerContext, cnf: Readonly<Record<string, unknown>>) => boolean,
   ): void;
-  /** Whether the proof of a bound token holds; `true` when no verifier is set. */
+  /** Whether a binding verifier is set. */
+  readonly hasBindingVerifier: boolean;
+  /**
+   * Whether the proof of a bound token holds.
+   * @throws {DeveloperError} `leyyo.security.token.no-binding-verifier` when no verifier is set.
+   */
   verifyBinding(ctx: HandlerContext, cnf: Readonly<Record<string, unknown>>): boolean;
   /** Back to the defaults. Only for tests. */
   $testReset(): void;
@@ -54,8 +60,15 @@ class TokenChecksImpl implements TokenChecks {
     this._binding = verify;
   }
 
+  get hasBindingVerifier(): boolean {
+    return this._binding !== undefined;
+  }
+
   verifyBinding(ctx: HandlerContext, cnf: Readonly<Record<string, unknown>>): boolean {
-    return this._binding?.(ctx, cnf) ?? true;
+    if (this._binding === undefined) {
+      throw noBindingVerifier(ctx.host.name);
+    }
+    return this._binding(ctx, cnf);
   }
 
   $testReset(): void {
@@ -75,6 +88,22 @@ class TokenChecksImpl implements TokenChecks {
   }
 }
 
+/**
+ * `@RequireBoundToken` without a binding verifier: nothing would prove the caller holds the key.
+ * @internal
+ */
+export function noBindingVerifier(where: string): DeveloperError {
+  return new DeveloperError(
+    'leyyo.security.token.no-binding-verifier',
+    `${where} requires a bound token, but no binding verifier is set`,
+    {
+      where,
+      hint: 'A cnf claim only says to which key the token is bound; the proof (a DPoP proof, the client certificate of mTLS) shows the caller holds it. Without a verifier a stolen token would pass.',
+      fix: 'Set the verifier once at startup: tokenChecks.useBindingVerifier((ctx, cnf) => ...), from the package of your proof (DPoP, mTLS).',
+    },
+  );
+}
+
 /** The token checks of the process. */
 export const tokenChecks: TokenChecks = new TokenChecksImpl();
 
@@ -87,9 +116,20 @@ const allowM2mDef = builtin('leyyo.security.AllowM2m', () =>
 );
 /**
  * Accepts machine tokens: a machine token passes the permission, role and group rules of the
- * route (a service calling it has no user's rights); a user token still goes through them.
+ * route (a service calling it has no user's rights); a user token still goes through them. A call
+ * without claims (not authenticated) is never a machine token, so it never passes them this way.
  */
 export const AllowM2m = allowM2mDef.factory(() => allowM2mDef.decorate(undefined));
+
+/**
+ * Whether the call has a machine token. A call without claims (not authenticated) is never a
+ * machine: no claims is no token at all, not a token without a user.
+ * @internal
+ */
+export function isMachineCall(ctx: HandlerContext): boolean {
+  const claims = ctx.find(AUTH_CLAIMS);
+  return claims !== undefined && tokenChecks.isMachine(claims);
+}
 
 /**
  * Whether the route accepts machine tokens and the call has one.
@@ -98,5 +138,5 @@ export const AllowM2m = allowM2mDef.factory(() => allowM2mDef.decorate(undefined
 export function isAcceptedMachine(ctx: HandlerContext): boolean {
   const marks = registry.decoratorsOf(ctx.host, { def: allowM2mDef });
   const isAllowed = marks.some((e) => e.member === undefined || e.member === ctx.member);
-  return isAllowed && tokenChecks.isMachine(ctx.find(AUTH_CLAIMS) ?? {});
+  return isAllowed && isMachineCall(ctx);
 }

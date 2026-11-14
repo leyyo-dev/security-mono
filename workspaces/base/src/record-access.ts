@@ -99,8 +99,10 @@ export interface RecordAccess {
   actionOf(read: RecordRead): string | undefined;
   /**
    * The conditions the records of the class must match for the action in the active call:
-   * `undefined` when no rule applies (a class without record markers, a subject of `'all'`),
-   * `'none'` when the caller may act on no record.
+   * `undefined` when no rule applies (a subject of `'all'`), `'none'` when the caller may act on
+   * no record. The subject source is asked for every class, and the record ACL (`allowTokens`,
+   * `denyTokens`, the lineage) applies to every class; only the owner, the classification and the
+   * boundaries need their markers.
    * @throws {DeveloperError} `leyyo.security.record.no-subject` without a subject source.
    */
   conditions(
@@ -160,9 +162,6 @@ class RecordAccessImpl implements RecordAccess {
     action: string,
     cls: AnyClass,
   ): Promise<readonly RecordCondition[] | 'none' | undefined> {
-    if (!recordMarking.isMarked(cls)) {
-      return undefined;
-    }
     if (this._source === undefined) {
       throw this._noSubject(cls.name);
     }

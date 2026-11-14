@@ -4,8 +4,6 @@ import {
   AUTH_CLAIMS,
   compileHandler,
   Container,
-  defineEndpoint,
-  defineHost,
   GROUPS,
   PERMISSIONS,
   PipelineSettings,
@@ -26,11 +24,9 @@ import {
   Public,
   RequireScope,
 } from '@leyyo/security';
+import { httpFixture, invokeHandler } from './support.ts';
 
-const hostDef = defineHost({ fqn: 'security-test.Api', context: 'http' });
-const Api = hostDef.factory(() => hostDef.decorate());
-const getDef = defineEndpoint<string>({ fqn: 'security-test.Get', context: 'http' });
-const Get = getDef.factory((path: string) => getDef.decorate(path));
+const { Api, Get } = httpFixture('security-test');
 
 interface Raw {
   readonly token?: Record<string, unknown>;
@@ -97,10 +93,7 @@ function run(
   settings = new PipelineSettings(),
   cls: AnyClass = OrderApi,
 ) {
-  return compileHandler(cls, member, {
-    container: new Container({ classes: [cls] }),
-    pipeline: settings,
-  }).invoke(raw);
+  return invokeHandler(cls, member, raw, settings);
 }
 
 const token = { iss: 'https://id.leyyo.com', aud: ['orders-api'], scope: 'orders:read x' };

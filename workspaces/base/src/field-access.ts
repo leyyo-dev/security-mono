@@ -12,10 +12,12 @@ import {
   type AccessCaller,
   type AnyClass,
   type DecoratorDef,
+  type Token,
 } from '@leyyo/core';
 import { facetResolution, facetsOf } from './facet-resolution.ts';
-import { resourceOf } from './permission-evaluation.ts';
+import { permissionEvaluation, resourceOf, type PermissionScope } from './permission-evaluation.ts';
 import { accessRule } from './stereotypes.ts';
+import { FieldOperationItems, type FieldOperation } from './field-operation.ts';
 
 /**
  * Field-level rules: who may see a field, and who may set, update or clear it. Policies decide
@@ -32,11 +34,10 @@ import { accessRule } from './stereotypes.ts';
  * ```
  *
  * A field without a rule for an operation is open for it. A rule matches when the caller holds
- * any of its values; stacked allow rules must all match; a matching deny always wins.
+ * any of its values; stacked allow rules must all match; a matching deny always wins. A permission
+ * is decided by `permissionEvaluation`, as for `@HasPermission`: with the `@Resource` of the
+ * class, `glo:<action>`, `this:<action>` and the evaluator a product sets.
  */
-
-/** What a field rule is about. A write is exactly one of `set`, `update` and `clear`. */
-export type FieldOperation = 'view' | 'set' | 'update' | 'clear';
 
 /** Values of a field rule; at least one list must have a value. */
 export interface FieldAccessRule {
@@ -54,8 +55,6 @@ export interface FieldAccessRule {
 })
 export class FieldAccessDeniedError extends ForbiddenError {}
 
-const OPERATIONS: readonly FieldOperation[] = ['view', 'set', 'update', 'clear'];
-
 function ruleDef(name: string): DecoratorDef<FieldAccessRule> {
   return builtin(`leyyo.security.${name}`, () =>
     accessRule(
@@ -67,6 +66,8 @@ function ruleDef(name: string): DecoratorDef<FieldAccessRule> {
         category: 'field',
         tags: ['security', 'field-access'],
         validate: (rule) => {
+          // A `this:` permission needs the project group at start, as for `@HasPermission`.
+          (rule.permission ?? []).forEach((v) => permissionEvaluation.resolve(v));
           const values = [...(rule.permission ?? []), ...(rule.role ?? []), ...(rule.group ?? [])];
           if (values.length === 0) {
             throw new DeveloperError(
@@ -87,8 +88,8 @@ function ruleDef(name: string): DecoratorDef<FieldAccessRule> {
 
 const capitalized = (op: FieldOperation): string => `${op[0]?.toUpperCase() ?? ''}${op.slice(1)}`;
 
-const allowDefs = new Map(OPERATIONS.map((op) => [op, ruleDef(`Can${capitalized(op)}`)]));
-const denyDefs = new Map(OPERATIONS.map((op) => [op, ruleDef(`Deny${capitalized(op)}`)]));
+const allowDefs = new Map(FieldOperationItems.map((op) => [op, ruleDef(`Can${capitalized(op)}`)]));
+const denyDefs = new Map(FieldOperationItems.map((op) => [op, ruleDef(`Deny${capitalized(op)}`)]));
 
 function factoryOf(def: DecoratorDef<FieldAccessRule> | undefined) {
   if (def === undefined) {
@@ -130,19 +131,42 @@ interface FieldRules {
 
 const isEmpty = (value: unknown): boolean => value === undefined || value === null;
 
-/** Two field values are the same: equal, or equal as JSON for objects and lists. */
-function isSame(a: unknown, b: unknown): boolean {
+/**
+ * Two field values are the same: equal, or deeply equal for objects and lists, whatever the order
+ * of the keys. Lists keep their order; dates compare their time; a key whose value is `undefined`
+ * counts as missing (as in JSON); a cycle is never the same.
+ */
+function isSame(a: unknown, b: unknown, path: readonly object[] = []): boolean {
   if (Object.is(a, b)) {
     return true;
   }
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
     return false;
   }
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
+  if (path.includes(a)) {
     return false;
   }
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
+  const inner = [...path, a];
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((v, index) => isSame(v, b[index], inner))
+    );
+  }
+  const left = a as Readonly<Record<string, unknown>>;
+  const right = b as Readonly<Record<string, unknown>>;
+  const keysOf = (o: Readonly<Record<string, unknown>>): string[] =>
+    Object.keys(o).filter((k) => o[k] !== undefined);
+  const keys = keysOf(left);
+  return (
+    keys.length === keysOf(right).length &&
+    keys.every((k) => Object.hasOwn(right, k) && isSame(left[k], right[k], inner))
+  );
 }
 
 /** Reads and applies the field rules of DTO and record classes. */
@@ -168,7 +192,7 @@ export class FieldAccessEngine {
         allow: new Map<FieldOperation, FieldAccessRule[]>(),
         deny: new Map<FieldOperation, FieldAccessRule[]>(),
       };
-      for (const op of OPERATIONS) {
+      for (const op of FieldOperationItems) {
         const allow = allowDefs.get(op);
         const deny = denyDefs.get(op);
         const target =
@@ -207,7 +231,7 @@ export class FieldAccessEngine {
     if (rules.size === 0) {
       return () => true;
     }
-    const who = this._callerOf(caller);
+    const who = this._scopeOf(caller);
     return (field) => {
       const fieldRules = rules.get(field);
       return fieldRules === undefined || this._allows(cls, fieldRules, 'view', who);
@@ -251,7 +275,7 @@ export class FieldAccessEngine {
     if (rules.size === 0) {
       return [];
     }
-    const who = this._callerOf(caller);
+    const who = this._scopeOf(caller);
     const before = (previous ?? {}) as Readonly<Record<string, unknown>>;
     const after = input as Readonly<Record<string, unknown>>;
     const denied: string[] = [];
@@ -287,7 +311,7 @@ export class FieldAccessEngine {
     cls: AnyClass,
     rules: FieldRules,
     op: FieldOperation,
-    caller: AccessCaller,
+    caller: PermissionScope,
   ): boolean {
     if (rules.facet !== undefined) {
       const scope = callScope();
@@ -302,29 +326,35 @@ export class FieldAccessEngine {
         return false;
       }
     }
+    const resource = resourceOf(cls);
+    const roles = caller.find(ROLES) ?? [];
+    const groups = caller.find(GROUPS) ?? [];
+    // Permissions as `@HasPermission` decides them; roles and groups are names.
     const matches = (rule: FieldAccessRule): boolean =>
-      (rule.permission ?? []).some((v) => caller.permissions?.includes(v) === true) ||
-      (rule.role ?? []).some((v) => caller.roles?.includes(v) === true) ||
-      (rule.group ?? []).some((v) => caller.groups?.includes(v) === true);
+      (rule.permission ?? []).some((v) => permissionEvaluation.allows(v, resource, caller)) ||
+      (rule.role ?? []).some((v) => roles.includes(v)) ||
+      (rule.group ?? []).some((v) => groups.includes(v));
     if ((rules.deny.get(op) ?? []).some(matches)) {
       return false;
     }
     return (rules.allow.get(op) ?? []).every(matches);
   }
 
-  private _callerOf(caller: AccessCaller | undefined): AccessCaller {
-    if (caller !== undefined) {
-      return caller;
+  /**
+   * What the rules read about the caller: the given caller (its permissions, roles and groups),
+   * else the active call, so an evaluator reads what it needs from it; nothing outside a call.
+   */
+  private _scopeOf(caller: AccessCaller | undefined): PermissionScope {
+    if (caller === undefined) {
+      const scope = callScope();
+      return scope?.isActive === true ? scope : { find: () => undefined };
     }
-    const scope = callScope();
-    if (scope?.isActive !== true) {
-      return {};
-    }
-    return {
-      permissions: scope.find(PERMISSIONS),
-      roles: scope.find(ROLES),
-      groups: scope.find(GROUPS),
-    };
+    const values = new Map<Token<unknown>, unknown>([
+      [PERMISSIONS, caller.permissions],
+      [ROLES, caller.roles],
+      [GROUPS, caller.groups],
+    ]);
+    return { find: <T>(token: Token<T>) => values.get(token) as T | undefined };
   }
 }
 

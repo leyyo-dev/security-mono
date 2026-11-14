@@ -2,15 +2,17 @@ import {
   AUTH_CLAIMS,
   AUTH_TOKEN,
   CALL_REQUEST,
+  CommonConfig,
+  config,
+  ConfigValueError,
   DeveloperError,
   GROUPS,
   ServiceUnavailableError,
   type HandlerContext,
 } from '@leyyo/core';
-import { authSchemes } from '@leyyo/security';
+import { authSchemes, claimTexts } from '@leyyo/security';
 import { caller, callerHeaders, CallerSettings } from '@leyyo/caller';
 import {
-  createRemoteJWKSet,
   errors,
   jwtVerify,
   type JWTHeaderParameters,
@@ -19,6 +21,10 @@ import {
 } from 'jose';
 import { JwtAuthConfig } from './config/jwt-auth.config.ts';
 import { TokenExpiredError, TokenInvalidError, TokenRevokedError } from './errors.ts';
+import { RemoteKeySet } from './remote-key-set.ts';
+
+/** The shortest HS256 secret accepted (RFC 7518 3.2: a key at least as long as the hash). */
+const MIN_SECRET_BYTES = 32;
 
 /** Asks whether a verified token was revoked; every method is optional. */
 export interface TokenRevocation {
@@ -47,9 +53,13 @@ export interface JwtAuth {
    * @throws {TokenExpiredError} for an expired token.
    * @throws {TokenRevokedError} for a revoked session or token.
    * @throws {TokenInvalidError} for any other token that cannot be accepted.
-   * @throws {ServiceUnavailableError} when the key set cannot be fetched.
+   * @throws {ServiceUnavailableError} when the key set cannot be fetched or read and no usable
+   * copy is kept (a status other than 200, no JSON, no key set, a network error, the time limit).
    * @throws {DeveloperError} `leyyo.security.jwt.no-key` without a key,
    * `leyyo.security.jwt.invalid-jwks-url` for a malformed key set URL.
+   * @throws {ConfigValueError} without an issuer (`SECURITY_JWT_ISSUERS`) or an audience
+   * (`SECURITY_JWT_AUDIENCES`) outside a local run (`IS_LOCAL`), or for a secret
+   * (`SECURITY_JWT_SECRET`) shorter than 32 bytes.
    */
   verify(token: string): Promise<JWTPayload>;
   /**
@@ -84,6 +94,7 @@ class JwtAuthImpl implements JwtAuth {
       const options = {
         clockTolerance: settings.clockToleranceSeconds,
         requiredClaims: ['exp'],
+        // Empty only on a local run (`_required`): any issuer and any audience.
         ...(settings.issuers.length === 0 ? {} : { issuer: settings.issuers }),
         ...(settings.audiences.length === 0 ? {} : { audience: settings.audiences }),
         ...(settings.algorithms.length === 0 ? {} : { algorithms: settings.algorithms }),
@@ -165,7 +176,7 @@ class JwtAuthImpl implements JwtAuth {
     ctx.set(AUTH_TOKEN, token);
     // Groups come with the permissions by default; a token's groups only when the claim is named.
     if (settings.groupsClaim !== '') {
-      ctx.set(GROUPS, this._list(claims[settings.groupsClaim]));
+      ctx.set(GROUPS, claimTexts.of(claims[settings.groupsClaim]));
     }
     const user = this._text(claims.sub);
     const client = this._text(claims['azp']) ?? this._text(claims['client_id']);
@@ -235,14 +246,53 @@ class JwtAuthImpl implements JwtAuth {
         },
       );
     }
+    this._checkTrust(settings);
     return settings;
+  }
+
+  /**
+   * Outside a local run (`IS_LOCAL`) a token must name an accepted issuer and audience, or a token
+   * of any issuer, or one made for another service, would be taken; a shared secret is at least
+   * 32 bytes, so it cannot be guessed.
+   */
+  private _checkTrust(settings: Readonly<JwtAuthConfig>): void {
+    const isLocal = config.isLoaded && config.get(CommonConfig).isLocal;
+    for (const [key, list] of [
+      ['SECURITY_JWT_ISSUERS', settings.issuers],
+      ['SECURITY_JWT_AUDIENCES', settings.audiences],
+    ] as const) {
+      if (!isLocal && list.length === 0) {
+        throw new ConfigValueError({
+          key,
+          problem: 'is empty, so any value would be accepted',
+          hint: 'Without it a token of any issuer, or one made for another service, would be taken (token substitution); only a local run (IS_LOCAL=true) may leave it empty.',
+          fix: `Set ${key} to the accepted values, separated by ;, or jwtAuth.settings.configure({ ... }) in code.`,
+        });
+      }
+    }
+    if (
+      settings.secret !== '' &&
+      new TextEncoder().encode(settings.secret).length < MIN_SECRET_BYTES
+    ) {
+      throw new ConfigValueError({
+        key: 'SECURITY_JWT_SECRET',
+        problem: `is shorter than ${String(MIN_SECRET_BYTES)} bytes`,
+        hint: 'A short HS256 secret can be guessed offline from one token, and then anyone can sign tokens.',
+        fix: 'Set SECURITY_JWT_SECRET to a random value of at least 32 bytes (openssl rand -base64 48).',
+      });
+    }
   }
 
   private _keySet(settings: Readonly<JwtAuthConfig>): JWTVerifyGetKey | undefined {
     if (settings.jwksUrl === '') {
       return undefined;
     }
-    const key = `${settings.jwksUrl} ${String(settings.jwksTimeoutMs)}`;
+    const key = [
+      settings.jwksUrl,
+      settings.jwksTimeoutMs,
+      settings.jwksCacheMaxAgeMs,
+      settings.jwksStaleMaxAgeMs,
+    ].join(' ');
     let keySet = this._keySets.get(key);
     if (keySet === undefined) {
       if (!URL.canParse(settings.jwksUrl)) {
@@ -252,16 +302,19 @@ class JwtAuthImpl implements JwtAuth {
           fix: 'Set SECURITY_JWT_JWKS_URL to the full address of the key set, with its scheme and host: https://<identity provider>/.well-known/jwks.json.',
         });
       }
-      keySet = createRemoteJWKSet(new URL(settings.jwksUrl), {
-        timeoutDuration: settings.jwksTimeoutMs,
-      });
+      keySet = new RemoteKeySet(new URL(settings.jwksUrl), {
+        timeoutMs: settings.jwksTimeoutMs,
+        cacheMaxAgeMs: settings.jwksCacheMaxAgeMs,
+        staleMaxAgeMs: settings.jwksStaleMaxAgeMs,
+      }).getKey;
       this._keySets.set(key, keySet);
     }
     return keySet;
   }
 
   private _failure(e: unknown): unknown {
-    if (e instanceof DeveloperError) {
+    // The key set of RemoteKeySet could not be fetched or read: 503, never the token's fault.
+    if (e instanceof DeveloperError || e instanceof ServiceUnavailableError) {
       return e;
     }
     if (e instanceof errors.JWTExpired) {
@@ -280,13 +333,6 @@ class JwtAuthImpl implements JwtAuth {
 
   private _text(value: unknown): string | undefined {
     return typeof value === 'string' && value !== '' ? value : undefined;
-  }
-
-  private _list(value: unknown): readonly string[] {
-    if (typeof value === 'string') {
-      return value === '' ? [] : [value];
-    }
-    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
   }
 }
 

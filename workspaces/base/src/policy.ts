@@ -414,6 +414,36 @@ interface AuthorizeSpec extends AuthorizeOptions {
   readonly action: string;
 }
 
+/** A list answer, `{ items, pagination }` (the `pag` rules). */
+interface ListEnvelope {
+  readonly items: readonly unknown[];
+  readonly pagination: object;
+}
+
+function isListEnvelope(value: unknown): value is ListEnvelope {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const { items, pagination } = value as Partial<Record<'items' | 'pagination', unknown>>;
+  return Array.isArray(items) && typeof pagination === 'object' && pagination !== null;
+}
+
+/** The records of a list the caller may see (`filter`), or all of them, or a 403 (`deny`). */
+async function authorizeList(
+  view: PolicyView<object>,
+  spec: AuthorizeSpec,
+  records: readonly object[],
+  subject: PolicySubject | undefined,
+): Promise<object[]> {
+  if ((spec.list ?? 'filter') === 'filter') {
+    return view.filter(spec.action, records, subject);
+  }
+  for (const record of records) {
+    await view.authorize(spec.action, record, subject);
+  }
+  return [...records];
+}
+
 const authorizeDef = builtin('leyyo.security.Authorize', () =>
   securityMiddleware(
     defineInterceptor<AuthorizeSpec>({
@@ -443,18 +473,23 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
         const view: PolicyView<object> =
           spec.record === undefined ? policy : policy.for(spec.record);
         const subject = ctx.find(SUBJECT);
-        if (!Array.isArray(result)) {
-          await view.authorize(spec.action, result, subject);
-          return result;
+        if (Array.isArray(result)) {
+          return authorizeList(view, spec, result as unknown[] as object[], subject);
         }
-        const records: readonly object[] = result as unknown[] as object[];
-        if ((spec.list ?? 'filter') === 'filter') {
-          return view.filter(spec.action, records, subject);
+        if (isListEnvelope(result)) {
+          // The pagination stays as the handler gave it: a filter after the read cannot correct
+          // `total` (other pages are not read); @AuthorizeQuery filters in the query instead.
+          const items = await authorizeList(view, spec, result.items as object[], subject);
+          return Object.assign(
+            Object.create(Object.getPrototypeOf(result) as object | null),
+            result,
+            {
+              items,
+            },
+          ) as unknown;
         }
-        for (const record of records) {
-          await view.authorize(spec.action, record, subject);
-        }
-        return records;
+        await view.authorize(spec.action, result, subject);
+        return result;
       },
     }),
   ),
@@ -462,7 +497,11 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
 
 /**
  * Checks the handler's result with its policy: a record must be allowed (403 otherwise), a list
- * is filtered (or denied as a whole with `list: 'deny'`). Needs the subject (`@LoadSubject`).
+ * is filtered (or denied as a whole with `list: 'deny'`). A list answer `{ items, pagination }`
+ * is a list too: its `items` are filtered and its `pagination` is kept as it is, so `total` (and
+ * `more`) still count the records before the policy; a filter after the read cannot know the
+ * other pages. For a right `total`, filter in the query with `@AuthorizeQuery`. Needs the
+ * subject (`@LoadSubject`).
  */
 export const Authorize = authorizeDef.factory((action: string, options: AuthorizeOptions = {}) =>
   authorizeDef.decorate({ ...options, action }),
