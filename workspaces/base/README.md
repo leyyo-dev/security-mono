@@ -38,6 +38,13 @@ securityHooks.install(); // fieldGuard and permissionCheck of leyyo/core answer 
 The callbacks of `@Authenticate` (e.g. `@leyyo/security-jwt`) and `@LoadPermissions` (the IAM
 package) are set by their packages.
 
+The field rules then answer in both directions: responses leave out the fields the caller may not
+see (`fieldGuard.viewerOf`), and `fieldGuard.authorizeWrite(cls, previous, input)` of leyyo/core
+refuses a write the caller may not make with `FieldAccessDeniedError` (403). The entity
+repositories of `@leyyo/entity` call it before they write; it checks only a caller's call (HTTP,
+GraphQL, WebSocket, gRPC, or an authenticated event), so jobs and events of other services write
+as the system.
+
 ## Decorators
 
 | Kind           | Decorators                                                                                                  |
