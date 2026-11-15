@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { afterEach, beforeAll, describe, test } from 'vitest';
+import { afterEach, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   asl,
@@ -22,6 +22,7 @@ import { caller } from '@leyyo/caller';
 import { Authenticate } from '@leyyo/security';
 import {
   JwtAuthConfig,
+  KeySetUnavailableError,
   jose,
   jwtAuth,
   TokenExpiredError,
@@ -378,6 +379,8 @@ describe('[1.6] the key set kept and refreshed', () => {
   let privateKey: CryptoKey;
   let mode: 'ok' | 'status' | 'text' = 'ok';
   let hits = 0;
+  /** Keys the set serves besides `k1`. */
+  let more: jose.JWK[] = [];
   const server = vitestKit.useHttpServer(() => {
     hits += 1;
     if (mode === 'status') {
@@ -385,7 +388,7 @@ describe('[1.6] the key set kept and refreshed', () => {
     }
     return mode === 'text'
       ? { headers: { 'content-type': 'application/json' }, body: 'not json' }
-      : { body: { keys: [jwk] } };
+      : { body: { keys: [jwk, ...more] } };
   });
 
   beforeAll(async () => {
@@ -397,6 +400,7 @@ describe('[1.6] the key set kept and refreshed', () => {
   afterEach(() => {
     mode = 'ok';
     hits = 0;
+    more = [];
   });
 
   const token = (): Promise<string> =>
@@ -453,6 +457,53 @@ describe('[1.6] the key set kept and refreshed', () => {
     mode = 'status';
     await testTool.settle(5);
     await assert.rejects(jwtAuth.verify(await token()), ServiceUnavailableError);
+  });
+  test('[1.6.4] a new kid while the key set cannot be fetched is a KeySetUnavailableError (503), not 401', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const rotated = await jose.generateKeyPair('RS256');
+    const newToken = (): Promise<string> =>
+      new jose.SignJWT({ sub: 'u4', iss: ISS, aud: AUD })
+        .setProtectedHeader({ alg: 'RS256', kid: 'k2', typ: 'at+jwt' })
+        .setExpirationTime('1h')
+        .sign(rotated.privateKey);
+    jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${server().url}/rotation` });
+    assert.equal((await jwtAuth.verify(await token())).sub, 'u3');
+    // Fetched just now: a kid it lacks is the token's fault.
+    await assert.rejects(jwtAuth.verify(await newToken()), TokenInvalidError);
+    mode = 'status';
+    vi.setSystemTime(Date.now() + 31_000);
+    await assert.rejects(jwtAuth.verify(await newToken()), KeySetUnavailableError);
+    // Backing off, the kept set still answers its own keys; the new one stays unknown, still 503.
+    assert.equal((await jwtAuth.verify(await token())).sub, 'u3');
+    await assert.rejects(jwtAuth.verify(await newToken()), KeySetUnavailableError);
+    mode = 'ok';
+    more = [{ ...(await jose.exportJWK(rotated.publicKey)), kid: 'k2', alg: 'RS256' }];
+    vi.setSystemTime(Date.now() + 2_000);
+    assert.equal((await jwtAuth.verify(await newToken())).sub, 'u4');
+  });
+
+  test('[1.6.5] without SECURITY_JWT_ALGORITHMS a key set takes the asymmetric algorithms, never an HMAC', async () => {
+    const pair = await jose.generateKeyPair('PS256');
+    // A key without `alg`: the algorithms of the settings decide.
+    more = [{ ...(await jose.exportJWK(pair.publicKey)), kid: 'p1' }];
+    const pss = await new jose.SignJWT({ sub: 'u5', iss: ISS, aud: AUD })
+      .setProtectedHeader({ alg: 'PS256', kid: 'p1', typ: 'at+jwt' })
+      .setExpirationTime('1h')
+      .sign(pair.privateKey);
+    const secret = new TextEncoder().encode(SECRET);
+    const hmac = await new jose.SignJWT({ sub: 'u6', iss: ISS, aud: AUD })
+      .setProtectedHeader({ alg: 'HS256', kid: 'p1', typ: 'at+jwt' })
+      .setExpirationTime('1h')
+      .sign(secret);
+    jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${server().url}/algorithms` });
+    assert.equal((await jwtAuth.verify(pss)).sub, 'u5');
+    await assert.rejects(jwtAuth.verify(hmac), TokenInvalidError);
+    jwtAuth.settings.configure({ algorithms: ['RS256'] });
+    await assert.rejects(jwtAuth.verify(pss), TokenInvalidError);
+    assert.equal((await jwtAuth.verify(await token())).sub, 'u3');
   });
 });
 

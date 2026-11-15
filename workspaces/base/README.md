@@ -156,7 +156,9 @@ Rules on the claims of the token, each 403 with its own error:
 | `@RequireAuthorizationDetails('payment_initiation')` | `authorization_details` (RFC 9396) has an entry of the type               | `AuthorizationDetailsRequiredError` |
 
 `@SkipTokenCheck('audience', 'acr')` cancels families of the class on a method. A machine token
-is one without `sub` or with `sub` equal to the client, unless a product sets its own test
+is one with `sub` equal to the client (`azp`, else `client_id`); one without `sub` only when
+`SECURITY_IS_SUBLESS_MACHINE=true` (off by default, so a user's token of an identity provider
+that leaves `sub` out never passes `@AllowM2m` or `@RequireM2m`), unless a product sets its own test
 (`tokenChecks.useMachineTest(...)`); a call without claims (not authenticated) is never a
 machine. `tokenChecks.useBindingVerifier((ctx, cnf) => ...)` checks the DPoP proof or the client
 certificate; `@RequireBoundToken()` needs it, since a `cnf` claim alone proves nothing: without a

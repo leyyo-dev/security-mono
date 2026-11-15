@@ -268,7 +268,7 @@ describe('[10.1] token rules', () => {
 
 describe('[10.2] machine tokens', () => {
   test('[10.2.1] @AllowM2m lets a machine token pass the permission rules, not a user', async () => {
-    const machine = { claims: { azp: 'sync-job' } };
+    const machine = { claims: { sub: 'sync-job', azp: 'sync-job' } };
     testMatch.like(await run('sync', machine, MachineApi), { ok: true });
     testMatch.like(await run('plain', machine, MachineApi), { status: 403 });
     testMatch.like(await run('sync', { claims: user }, MachineApi), { status: 403 });
@@ -310,9 +310,6 @@ describe('[10.2] machine tokens', () => {
   });
 
   test('[10.2.4] @RequireM2m takes a machine token only; a user is refused, whatever granted', async () => {
-    testMatch.like(await run('internal', { claims: { azp: 'sync-job' } }, MachineApi), {
-      ok: true,
-    });
     testMatch.like(
       await run('internal', { claims: { sub: 'sync-job', azp: 'sync-job' } }, MachineApi),
       { ok: true },
@@ -322,10 +319,10 @@ describe('[10.2] machine tokens', () => {
       body: { name: 'leyyo.security.UserTokenDeniedError' },
     });
     tokenChecks.useMachineTest((c) => c['gty'] === 'client-credentials');
-    testMatch.like(await run('internal', { claims: { azp: 'sync-job' } }, MachineApi), {
-      status: 403,
-      body: { name: 'leyyo.security.UserTokenDeniedError' },
-    });
+    testMatch.like(
+      await run('internal', { claims: { sub: 'sync-job', azp: 'sync-job' } }, MachineApi),
+      { status: 403, body: { name: 'leyyo.security.UserTokenDeniedError' } },
+    );
   });
 
   test('[10.2.5] @RequireM2m conflicts with @DenyM2m and the sign-in checks', () => {
@@ -385,6 +382,26 @@ describe('[10.2] machine tokens', () => {
       assert.equal(OpenApi.name, 'OpenApi');
     } finally {
       pipeline.$testReset();
+    }
+  });
+
+  test('[10.2.8] a token without sub is no machine, unless SECURITY_IS_SUBLESS_MACHINE is on', async () => {
+    const subless = { claims: { azp: 'sync-job' } };
+    testMatch.like(await run('internal', subless, MachineApi), {
+      status: 403,
+      body: { name: 'leyyo.security.UserTokenDeniedError' },
+    });
+    testMatch.like(await run('sync', subless, MachineApi), { status: 403 });
+    const load = (env: Record<string, string>): void => {
+      config.$testReset();
+      config.load({ sources: [envSource({ env: { SECURITY_RESOURCE_ID: 'orders', ...env } })] });
+    };
+    load({ SECURITY_IS_SUBLESS_MACHINE: 'true' });
+    try {
+      testMatch.like(await run('internal', subless, MachineApi), { ok: true });
+      testMatch.like(await run('sync', subless, MachineApi), { ok: true });
+    } finally {
+      load({});
     }
   });
 });

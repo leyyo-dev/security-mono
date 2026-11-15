@@ -1,5 +1,6 @@
 {
   "leyyo.security.error": {
+    "KeySetUnavailableError": "Sign-in cannot be checked right now; please try again shortly",
     "TokenExpiredError": "Your session has expired; please sign in again",
     "TokenInvalidError": "The token is not valid",
     "TokenRevokedError": "Your session has ended; please sign in again"

@@ -92,14 +92,17 @@ A call without the header gets 401. A token that cannot be accepted fails the ca
 error, all 401: `TokenExpiredError` (the front end refreshes and calls again) or
 `TokenInvalidError` (malformed, a wrong signature, `iss`, `aud`, `nbf` or the client). A key set
 that cannot be fetched or read (a status other than 200, no JSON, no key set, a network error,
-the time limit) is a `ServiceUnavailableError` (503), never the token's fault.
+the time limit) is a `KeySetUnavailableError` (a `ServiceUnavailableError`, 503), never the
+token's fault.
 
 The key set is kept: it is fetched again after `SECURITY_JWT_JWKS_CACHE_MAX_AGE_MS`, and at once
 (at most every 30 seconds) for a token with an unknown `kid` (a key rotation). While fetching it
 fails (the identity provider is down), the last good set is still used for
-`SECURITY_JWT_JWKS_STALE_MAX_AGE_MS` more, failed fetches back off (1 second, doubling up to 60),
-and only one fetch runs at a time. Past the stale period, or with no set fetched yet, a token
-fails with 503. Permissions come from IAM through
+`SECURITY_JWT_JWKS_STALE_MAX_AGE_MS` more, failed fetches back off (1 second, doubling up to 60,
+±20 % so the pods do not all fetch again at once), and only one fetch runs at a time. Past the
+stale period, or with no set fetched yet, a token fails with 503; so does a token whose `kid` the
+kept set lacks while the set cannot be fetched again (a new key of a rotation during the outage),
+since the key may well be valid: the client tries again instead of signing in anew. Permissions come from IAM through
 `@LoadPermissions`, never from the token.
 
 ## Only from the header
@@ -140,7 +143,7 @@ after the config is loaded.
 | `SECURITY_JWT_ISSUERS`                 | empty           | accepted `iss`; required, empty (any) only on a local run (`IS_LOCAL`)                              |
 | `SECURITY_JWT_AUDIENCES`               | empty           | accepted `aud`; required, empty (any) only on a local run (`IS_LOCAL`)                              |
 | `SECURITY_JWT_ALLOWED_CLIENTS`         | empty           | accepted `azp` / `client_id`; empty: any                                                            |
-| `SECURITY_JWT_ALGORITHMS`              | empty           | accepted algorithms (`RS256;ES256`)                                                                 |
+| `SECURITY_JWT_ALGORITHMS`              | empty           | accepted algorithms (`RS256;ES256`); empty: the asymmetric ones for a key set, `HS*` for a secret   |
 | `SECURITY_JWT_TYPES`                   | `at+jwt`        | accepted `typ` (RFC 9068), `application/` optional; empty: any                                      |
 | `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp`, `nbf` and `iat`                                                 |
 | `SECURITY_JWT_GROUPS_CLAIM`            | empty           | the claim of the user groups; empty: groups come with the permissions (`@LoadPermissions`)          |

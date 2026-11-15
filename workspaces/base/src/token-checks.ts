@@ -1,10 +1,19 @@
-import { AUTH_CLAIMS, builtin, DeveloperError, registry, type HandlerContext } from '@leyyo/core';
+import {
+  AUTH_CLAIMS,
+  builtin,
+  config,
+  DeveloperError,
+  registry,
+  type HandlerContext,
+} from '@leyyo/core';
+import { SecurityConfig } from './config/security.config.ts';
 
 /** The checks of the token that are not claim comparisons, and what decides them. */
 export interface TokenChecks {
   /**
-   * Whether the claims are of a machine (a client with no user): by default, no `sub` or a `sub`
-   * equal to `azp` / `client_id`. A product may set another test, once.
+   * Whether the claims are of a machine (a client with no user): by default, a `sub` equal to
+   * `azp` / `client_id`, or no `sub` when `SECURITY_IS_SUBLESS_MACHINE` is on (off by default). A
+   * product may set another test, once.
    * @throws {DeveloperError} `leyyo.security.token.machine-test-set` when one is set.
    */
   useMachineTest(test: (claims: Readonly<Record<string, unknown>>) => boolean): void;
@@ -47,8 +56,11 @@ class TokenChecksImpl implements TokenChecks {
       return this._machine(claims);
     }
     const sub = claims['sub'];
+    if (sub === undefined) {
+      return config.isLoaded && config.get(SecurityConfig).isSublessMachine;
+    }
     const client = claims['azp'] ?? claims['client_id'];
-    return sub === undefined || (client !== undefined && sub === client);
+    return client !== undefined && sub === client;
   }
 
   useBindingVerifier(

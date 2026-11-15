@@ -31,6 +31,29 @@ import { RemoteKeySet } from './remote-key-set.ts';
  */
 const MIN_SECRET_BYTES = 32;
 
+/**
+ * The algorithms of a token signed by a key of the key set when `SECURITY_JWT_ALGORITHMS` is
+ * empty: the asymmetric ones of JWA, never an HMAC (a public key taken for a secret) or `none`.
+ * @see RFC 7518 3.1
+ * @see RFC 8037
+ */
+const KEY_SET_ALGORITHMS: readonly string[] = [
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'ES512',
+  'EdDSA',
+  'Ed25519',
+];
+
+/** The algorithms of a token signed with the secret when `SECURITY_JWT_ALGORITHMS` is empty. */
+const SECRET_ALGORITHMS: readonly string[] = ['HS256', 'HS384', 'HS512'];
+
 /** Asks whether a verified token was revoked; every method is optional. */
 export interface TokenRevocation {
   /** Whether the session (`sid`) was ended, e.g. by a sign-out or an admin. */
@@ -53,7 +76,8 @@ export interface JwtAuth {
   /**
    * The claims of a verified token.
    * Always on: a signature by a key of the key set (by `kid`, never `jku`, `x5u` or `x5c`) or the
-   * secret, never `alg: none`; `exp` required; `exp`, `nbf` and `iat` within the clock tolerance;
+   * secret, never `alg: none`, with an algorithm of `algorithms` (when empty: the asymmetric ones
+   * for a key set, `HS256`, `HS384`, `HS512` for the secret); `exp` required; `exp`, `nbf` and `iat` within the clock tolerance;
    * the `typ` of `types`; unknown `crit` headers refused; the revocation when set.
    * @throws {TokenExpiredError} for an expired token.
    * @throws {TokenRevokedError} for a revoked session or token.
@@ -101,15 +125,21 @@ class JwtAuthImpl implements JwtAuth {
     let payload: JWTPayload;
     let header: JWTHeaderParameters;
     try {
+      const keySet = this._keySet(settings);
       const options = {
         clockTolerance: settings.clockToleranceSeconds,
         requiredClaims: ['exp'],
         // Empty only on a local run (`_required`): any issuer and any audience.
         ...(settings.issuers.length === 0 ? {} : { issuer: settings.issuers }),
         ...(settings.audiences.length === 0 ? {} : { audience: settings.audiences }),
-        ...(settings.algorithms.length === 0 ? {} : { algorithms: settings.algorithms }),
+        algorithms: [
+          ...(settings.algorithms.length > 0
+            ? settings.algorithms
+            : keySet === undefined
+              ? SECRET_ALGORITHMS
+              : KEY_SET_ALGORITHMS),
+        ],
       };
-      const keySet = this._keySet(settings);
       const result =
         keySet === undefined
           ? await jwtVerify(token, new TextEncoder().encode(settings.secret), options)

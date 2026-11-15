@@ -7,4 +7,12 @@ export class SecurityConfig {
   @Field('string') resourceId = '';
   /** `SECURITY_ACR_LEVELS`: the `acr` values from the weakest to the strongest. */
   @Field('List<text>') acrLevels: string[] = ['low', 'medium', 'high'];
+  /**
+   * `SECURITY_IS_SUBLESS_MACHINE`: whether a token without `sub` is a machine's (a client with no
+   * user); off by default, so a user's token of an identity provider that leaves `sub` out never
+   * passes `@AllowM2m` or `@RequireM2m`. Turn it on only when the identity provider issues the
+   * tokens of its clients without `sub`; a token whose `sub` equals its client (`azp`, else
+   * `client_id`) is a machine's either way.
+   */
+  @Field('boolean') isSublessMachine = false;
 }

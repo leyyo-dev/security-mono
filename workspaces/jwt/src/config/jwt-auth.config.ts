@@ -36,7 +36,11 @@ export class JwtAuthConfig {
   @Field('List<text>') audiences: string[] = [];
   /** Accepted clients (`azp`, else `client_id`); empty: any. */
   @Field('List<text>') allowedClients: string[] = [];
-  /** Accepted algorithms (`RS256;ES256`); empty: what the key allows. */
+  /**
+   * Accepted algorithms (`RS256;ES256`). Empty: for a key set the asymmetric ones (`RS256`,
+   * `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`, `ES512`, `EdDSA`, `Ed25519`),
+   * for the secret `HS256`, `HS384`, `HS512`; never `none`.
+   */
   @Field('List<text>') algorithms: string[] = [];
   /**
    * Accepted token types (the `typ` header, `application/` optional, any case), so an ID token or

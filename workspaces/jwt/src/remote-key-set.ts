@@ -1,4 +1,5 @@
-import { logger, ServiceUnavailableError } from '@leyyo/core';
+import { logger } from '@leyyo/core';
+import { retryTool, type RetryOptions } from '@leyyo/util-retry';
 import {
   createLocalJWKSet,
   errors,
@@ -8,6 +9,7 @@ import {
   type JWTVerifyGetKey,
   type LocalJWKSet,
 } from 'jose';
+import { KeySetUnavailableError } from './errors/key-set-unavailable.error.ts';
 
 /** How a remote key set is kept. */
 export interface RemoteKeySetOptions {
@@ -24,19 +26,22 @@ export interface RemoteKeySetOptions {
 
 /** A token with an unknown `kid` fetches the set again at most this often (a key rotation). */
 const COOLDOWN_MS = 30_000;
-/** The first wait after a failed fetch; it doubles with every failure in a row. */
-const BACKOFF_MS = 1_000;
-/** The longest wait after failed fetches. */
-const MAX_BACKOFF_MS = 60_000;
+/**
+ * The wait after failed fetches: 1 s, doubling with every failure in a row up to 60 s, spread by
+ * ±20 % so the pods of a service do not all fetch again at once after an outage.
+ */
+const BACKOFF: RetryOptions = { times: 1, delayMs: 1_000, maxDelayMs: 60_000, jitter: 0.2 };
 
 const log = () => logger.named('leyyo.security.jwt.RemoteKeySet');
 
 /**
  * The key set of an identity provider, fetched from its URL and kept: the last good set is used
  * while a refresh fails (up to `staleMaxAgeMs` after it expired), failed refreshes back off
- * (1 s doubling up to 60 s), and only one fetch runs at a time; the calls waiting share it. A set
- * that cannot be fetched or read (a status other than 200, no JSON, no key set, a network error,
- * the time limit) is a `ServiceUnavailableError` (503) when no usable set is kept.
+ * (1 s doubling up to 60 s, ±20 %, `@leyyo/util-retry`), and only one fetch runs at a time; the
+ * calls waiting share it. A set that cannot be fetched or read (a status other than 200, no JSON,
+ * no key set, a network error, the time limit) is a `KeySetUnavailableError` (503) when no usable
+ * set is kept; so is a token whose `kid` the kept set lacks while the set cannot be fetched again
+ * (a new key of a rotation during an outage), never a 401 the client would sign in anew for.
  */
 export class RemoteKeySet {
   private readonly _url: URL;
@@ -68,14 +73,27 @@ export class RemoteKeySet {
         throw e;
       }
       await this._refresh();
-      return this._select(header, token);
+      try {
+        return await this._select(header, token);
+      } catch (again) {
+        // Not fetched again (the identity provider is down, or backing off): the key may be a new
+        // one of the set it serves now, so the token cannot be judged.
+        if (again instanceof errors.JWKSNoMatchingKey && this._age() >= COOLDOWN_MS) {
+          throw new KeySetUnavailableError({
+            reason: 'jwks-stale',
+            jwksUrl: this._url.href,
+            ...(header.kid === undefined ? {} : { kid: header.kid }),
+          });
+        }
+        throw again;
+      }
     }
   }
 
   private async _select(header: JWSHeaderParameters, token: FlattenedJWSInput): Promise<CryptoKey> {
     const local = this._local;
     if (local === undefined) {
-      throw new ServiceUnavailableError({ reason: 'jwks-unavailable' });
+      throw new KeySetUnavailableError({ reason: 'jwks-unavailable', jwksUrl: this._url.href });
     }
     return local(header, token);
   }
@@ -93,7 +111,7 @@ export class RemoteKeySet {
       if (isUsable) {
         return;
       }
-      throw new ServiceUnavailableError({ reason: 'jwks-backoff', jwksUrl: this._url.href });
+      throw new KeySetUnavailableError({ reason: 'jwks-backoff', jwksUrl: this._url.href });
     }
     try {
       this._pending ??= this._fetch().finally(() => {
@@ -104,7 +122,7 @@ export class RemoteKeySet {
       if (!isUsable) {
         throw e;
       }
-      log().warn('key set refresh failed; the last good set is used', {
+      log().warn('key set refresh failed; the last good set is used', e, {
         jwksUrl: this._url.href,
         ageMs: this._age(),
       });
@@ -119,7 +137,7 @@ export class RemoteKeySet {
         signal: AbortSignal.timeout(this._options.timeoutMs),
       });
       if (response.status !== 200) {
-        throw new ServiceUnavailableError({
+        throw new KeySetUnavailableError({
           reason: 'jwks-status',
           status: response.status,
           jwksUrl: this._url.href,
@@ -129,10 +147,10 @@ export class RemoteKeySet {
       this._local = createLocalJWKSet((await response.json()) as JSONWebKeySet);
     } catch (e) {
       this._failures += 1;
-      this._retryAt = Date.now() + Math.min(MAX_BACKOFF_MS, BACKOFF_MS * 2 ** (this._failures - 1));
-      throw e instanceof ServiceUnavailableError
+      this._retryAt = Date.now() + retryTool.delayOf(BACKOFF, this._failures);
+      throw e instanceof KeySetUnavailableError
         ? e
-        : ServiceUnavailableError.from(e, { reason: 'jwks-fetch', jwksUrl: this._url.href });
+        : KeySetUnavailableError.from(e, { reason: 'jwks-fetch', jwksUrl: this._url.href });
     }
     this._fetchedAt = Date.now();
     this._failures = 0;
