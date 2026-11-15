@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-jwt",
-  "version": "0.1.25",
+  "version": "2.0.0",
   "description": "The JWT scheme of the Leyyo security: verifies the JWT of the caller for @Authenticate of leyyo/core; wraps jose",
   "keywords": [
     "leyyo",
@@ -57,13 +57,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/caller": "^4.1.25",
-    "@leyyo/core": "^4.1.220",
-    "@leyyo/security": "^0.1.0"
+    "@leyyo/caller": "^2.0.0",
+    "@leyyo/core": "^2.0.0",
+    "@leyyo/security": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/caller": "^4.1.25",
-    "@leyyo/core": "^4.1.223",
+    "@leyyo/caller": "^2.0.0",
+    "@leyyo/core": "^2.0.0",
     "@leyyo/security": "*"
   },
   "dependencies": {
