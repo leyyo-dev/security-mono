@@ -1,13 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import {
-  asl,
-  AUTH_CLAIMS,
-  AUTH_SCHEME,
-  CALL_REQUEST,
-  HandlerContext,
-  registry,
-  type DeveloperError,
-} from '@leyyo/core';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
+import { asl, AUTH_CLAIMS, AUTH_SCHEME, CALL_REQUEST, HandlerContext, registry } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { Authenticate, authSchemes, CredentialsInvalidError } from '@leyyo/security';
 import { basicAuth, type BasicVerifier } from '@leyyo/security-basic';
@@ -47,8 +41,8 @@ async function authenticate(headers: Record<string, string>) {
 }
 
 describe('[1.1] the basic scheme', () => {
-  it('[1.1.1] a right user and password write the user; the password may hold a colon', async () => {
-    expect(await authenticate({ authorization: basic('ada:p:ss') })).toMatchObject({
+  test('[1.1.1] a right user and password write the user; the password may hold a colon', async () => {
+    testMatch.like(await authenticate({ authorization: basic('ada:p:ss') }), {
       ok: true,
       scheme: 'basic',
       claims: { sub: 'u-ada' },
@@ -56,28 +50,32 @@ describe('[1.1] the basic scheme', () => {
     });
   });
 
-  it('[1.1.2] a wrong or malformed credential is a CredentialsInvalidError; none is 401', async () => {
-    await expect(authenticate({ authorization: basic('ada:wrong') })).rejects.toBeInstanceOf(
+  test('[1.1.2] a wrong or malformed credential is a CredentialsInvalidError; none is 401', async () => {
+    await assert.rejects(
+      authenticate({ authorization: basic('ada:wrong') }),
       CredentialsInvalidError,
     );
-    await expect(authenticate({ authorization: basic('no-colon') })).rejects.toBeInstanceOf(
+    await assert.rejects(
+      authenticate({ authorization: basic('no-colon') }),
       CredentialsInvalidError,
     );
-    expect(await authenticate({ authorization: 'Bearer abc' })).toMatchObject({ ok: false });
-    expect(await authenticate({})).toMatchObject({ ok: false });
+    testMatch.like(await authenticate({ authorization: 'Bearer abc' }), { ok: false });
+    testMatch.like(await authenticate({}), { ok: false });
   });
 
-  it('[1.1.3] the scheme is registered once and needs a verifier', () => {
-    expect(authSchemes.has('basic')).toBe(true);
-    expect(() => {
-      basicAuth.install(verify);
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.auth.scheme-set' }) as DeveloperError,
+  test('[1.1.3] the scheme is registered once and needs a verifier', () => {
+    assert.equal(authSchemes.has('basic'), true);
+    assert.throws(
+      () => {
+        basicAuth.install(verify);
+      },
+      testMatch.error({ code: 'leyyo.security.auth.scheme-set' }),
     );
-    expect(() => {
-      basicAuth.install(undefined as unknown as BasicVerifier);
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.basic.no-verifier' }) as DeveloperError,
+    assert.throws(
+      () => {
+        basicAuth.install(undefined as unknown as BasicVerifier);
+      },
+      testMatch.error({ code: 'leyyo.security.basic.no-verifier' }),
     );
   });
 });

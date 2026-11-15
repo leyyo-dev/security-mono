@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import type { DeveloperError } from '@leyyo/core';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { Boundary, Classification, Contains, Owner, Parent, recordMarking } from '@leyyo/security';
 
 class Task {
@@ -25,52 +26,53 @@ class SubProject extends Project {
 }
 
 describe('[13.1] record markers', () => {
-  it('[13.1.1] the reader gives the fields of each marker and the contained classes', () => {
-    expect(recordMarking.of(Project)).toEqual({
+  test('[13.1.1] the reader gives the fields of each marker and the contained classes', () => {
+    testMatch.same(recordMarking.of(Project), {
       owner: 'ownerId',
       parent: undefined,
       classification: 'tag',
       boundaries: { location: 'locationId', customer: 'customerId' },
-      contains: expect.arrayContaining([Task, Comment]) as unknown,
+      contains: testMatch.someOf([Task, Comment]),
     });
-    expect(recordMarking.of(Project).contains).toHaveLength(2);
-    expect(recordMarking.of(Task)).toMatchObject({ owner: 'ownerId', parent: 'projectId' });
-    expect(recordMarking.of(Project)).toBe(recordMarking.of(Project));
+    assert.equal(recordMarking.of(Project).contains.length, 2);
+    testMatch.like(recordMarking.of(Task), { owner: 'ownerId', parent: 'projectId' });
+    assert.equal(recordMarking.of(Project), recordMarking.of(Project));
   });
 
-  it('[13.1.2] a subclass keeps the markers of its parent class', () => {
-    expect(recordMarking.of(SubProject)).toMatchObject({
+  test('[13.1.2] a subclass keeps the markers of its parent class', () => {
+    testMatch.like(recordMarking.of(SubProject), {
       owner: 'ownerId',
       parent: 'parentId',
-      contains: expect.arrayContaining([Task, Comment]) as unknown,
+      contains: testMatch.someOf([Task, Comment]),
     });
-    expect(recordMarking.isMarked(SubProject)).toBe(true);
+    assert.equal(recordMarking.isMarked(SubProject), true);
     class Plain {
       name?: string;
     }
-    expect(recordMarking.isMarked(Plain)).toBe(false);
+    assert.equal(recordMarking.isMarked(Plain), false);
   });
 
-  it('[13.1.3] a marker on two fields, an empty model or a missing class is a developer error', () => {
+  test('[13.1.3] a marker on two fields, an empty model or a missing class is a developer error', () => {
     class TwoOwners {
       @Owner() a?: string;
       @Owner() b?: string;
     }
-    expect(() => recordMarking.of(TwoOwners)).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.marker-twice' }) as DeveloperError,
+    assert.throws(
+      () => recordMarking.of(TwoOwners),
+      testMatch.error({ code: 'leyyo.security.record.marker-twice' }),
     );
     class TwoLocations {
       @Boundary('location') a?: string;
       @Boundary('location') b?: string;
     }
-    expect(() => recordMarking.of(TwoLocations)).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.marker-twice' }) as DeveloperError,
+    assert.throws(
+      () => recordMarking.of(TwoLocations),
+      testMatch.error({ code: 'leyyo.security.record.marker-twice' }),
     );
-    expect(() => Boundary('')).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.no-model' }) as DeveloperError,
-    );
-    expect(() => Contains(undefined as never)).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.no-class' }) as DeveloperError,
+    assert.throws(() => Boundary(''), testMatch.error({ code: 'leyyo.security.record.no-model' }));
+    assert.throws(
+      () => Contains(undefined as never),
+      testMatch.error({ code: 'leyyo.security.record.no-class' }),
     );
   });
 });

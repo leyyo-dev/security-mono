@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { securityHooks } from '@leyyo/security';
 
 // The output pipeline of leyyo/core asks fieldGuard, which this package fills.
@@ -18,7 +19,7 @@ import {
   transform,
   type AccessCaller,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   CanClear,
   CanSet,
@@ -62,100 +63,110 @@ const employee = (values: Partial<Employee>): Employee => Object.assign(new Empl
 const hrAdmin: AccessCaller = { roles: ['hr-admin'] };
 
 describe('[4.1] field rules', () => {
-  it('[4.1.1] a change is set, update or clear, never two of them', () => {
-    expect(fieldAccess.operationOf(undefined, 5)).toBe('set');
-    expect(fieldAccess.operationOf(null, 5)).toBe('set');
-    expect(fieldAccess.operationOf(4, 5)).toBe('update');
-    expect(fieldAccess.operationOf(4, null)).toBe('clear');
-    expect(fieldAccess.operationOf(4, 4)).toBeUndefined();
-    expect(fieldAccess.operationOf(undefined, null)).toBeUndefined();
-    expect(fieldAccess.operationOf({ a: [1] }, { a: [1] })).toBeUndefined();
+  test('[4.1.1] a change is set, update or clear, never two of them', () => {
+    assert.equal(fieldAccess.operationOf(undefined, 5), 'set');
+    assert.equal(fieldAccess.operationOf(null, 5), 'set');
+    assert.equal(fieldAccess.operationOf(4, 5), 'update');
+    assert.equal(fieldAccess.operationOf(4, null), 'clear');
+    assert.equal(fieldAccess.operationOf(4, 4), undefined);
+    assert.equal(fieldAccess.operationOf(undefined, null), undefined);
+    assert.equal(fieldAccess.operationOf({ a: [1] }, { a: [1] }), undefined);
   });
 
-  it('[4.1.2] set only once: a caller with set alone cannot update afterwards', () => {
-    expect(fieldAccess.check(Employee, undefined, { salary: 100 }, hrAdmin)).toEqual([]);
-    expect(
+  test('[4.1.2] set only once: a caller with set alone cannot update afterwards', () => {
+    testMatch.same(fieldAccess.check(Employee, undefined, { salary: 100 }, hrAdmin), []);
+    testMatch.same(
       fieldAccess.check(Employee, employee({ salary: 100 }), { salary: 120 }, hrAdmin),
-    ).toEqual(['salary']);
+      ['salary'],
+    );
     const writer: AccessCaller = { permissions: ['salary.write'] };
-    expect(fieldAccess.check(Employee, employee({ salary: 100 }), { salary: 120 }, writer)).toEqual(
+    testMatch.same(
+      fieldAccess.check(Employee, employee({ salary: 100 }), { salary: 120 }, writer),
       [],
     );
     // An update right is not a set right.
-    expect(fieldAccess.check(Employee, employee({}), { salary: 120 }, writer)).toEqual(['salary']);
-    expect(
+    testMatch.same(fieldAccess.check(Employee, employee({}), { salary: 120 }, writer), ['salary']);
+    testMatch.same(
       fieldAccess.check(Employee, employee({ salary: 100 }), { salary: null }, writer),
-    ).toEqual(['salary']);
-    expect(
+      ['salary'],
+    );
+    testMatch.same(
       fieldAccess.check(
         Employee,
         employee({ salary: 100 }),
         { salary: null },
         { roles: ['admin'] },
       ),
-    ).toEqual([]);
+      [],
+    );
   });
 
-  it('[4.1.3] stacked allows must all match, a deny wins, absent and unchanged fields pass', () => {
+  test('[4.1.3] stacked allows must all match, a deny wins, absent and unchanged fields pass', () => {
     const before = employee({ title: 'dev', salary: 1 });
-    expect(fieldAccess.check(Employee, before, { title: 'lead' }, hrAdmin)).toEqual(['title']);
+    testMatch.same(fieldAccess.check(Employee, before, { title: 'lead' }, hrAdmin), ['title']);
     const hrAdminInHr: AccessCaller = { roles: ['hr-admin'], groups: ['hr'] };
-    expect(fieldAccess.check(Employee, before, { title: 'lead' }, hrAdminInHr)).toEqual([]);
-    expect(
+    testMatch.same(fieldAccess.check(Employee, before, { title: 'lead' }, hrAdminInHr), []);
+    testMatch.same(
       fieldAccess.check(
         Employee,
         before,
         { title: 'lead' },
         { ...hrAdminInHr, roles: ['hr-admin', 'intern'] },
       ),
-    ).toEqual(['title']);
-    expect(fieldAccess.check(Employee, before, { name: 'Ada', salary: 1 }, {})).toEqual([]);
+      ['title'],
+    );
+    testMatch.same(fieldAccess.check(Employee, before, { name: 'Ada', salary: 1 }, {}), []);
   });
 
-  it('[4.1.4] authorize throws a 403 of the security group with the field names only', () => {
+  test('[4.1.4] authorize throws a 403 of the security group with the field names only', () => {
     const error = testTool.errorOf(() => {
       fieldAccess.authorize(Employee, employee({ salary: 100 }), { salary: 999 }, {});
     });
-    expect(error).toBeInstanceOf(FieldAccessDeniedError);
-    const denied = error as FieldAccessDeniedError;
-    expect(denied.group).toBe('security');
-    expect(denied.params).toEqual({
+    assert.ok(error instanceof FieldAccessDeniedError);
+    const denied = error;
+    assert.equal(denied.group, 'security');
+    testMatch.same(denied.params, {
       $status: 403,
       fields: ['salary'],
     });
   });
 
-  it('[4.1.5] responses leave out the fields the caller may not see, nested ones too; logs keep them', () => {
+  test('[4.1.5] responses leave out the fields the caller may not see, nested ones too; logs keep them', () => {
     const team = Object.assign(new Team(), {
       name: 'core',
       lead: employee({ id: 1, name: 'Ada', salary: 100 }),
     });
     const lead = (out: unknown) => (out as { lead: Record<string, unknown> }).lead;
-    expect(lead(transform(team, 'response', { caller: {} }))).toEqual({ id: 1, name: 'Ada' });
-    expect(lead(transform(team, 'response', { caller: { groups: ['hr'] } }))).toEqual({
+    testMatch.same(lead(transform(team, 'response', { caller: {} })), { id: 1, name: 'Ada' });
+    testMatch.same(lead(transform(team, 'response', { caller: { groups: ['hr'] } })), {
       id: 1,
       name: 'Ada',
       salary: 100,
     });
-    expect(
-      lead(transform(team, 'response', { caller: { groups: ['hr', 'contractors'] } })),
-    ).not.toHaveProperty('salary');
-    expect(lead(transform(team, 'log'))).toHaveProperty('salary', 100);
-    expect(fieldAccess.canView(Employee, 'salary', { permissions: ['salary.read'] })).toBe(true);
+    assert.ok(
+      !(
+        'salary' in lead(transform(team, 'response', { caller: { groups: ['hr', 'contractors'] } }))
+      ),
+    );
+    testMatch.same(lead(transform(team, 'log'))['salary'], 100);
+    assert.equal(fieldAccess.canView(Employee, 'salary', { permissions: ['salary.read'] }), true);
   });
 
-  it('[4.1.6] a key takes no field rules, and a rule needs a value', () => {
+  test('[4.1.6] a key takes no field rules, and a rule needs a value', () => {
     const keyed = () => {
       class Keyed {
         @Key() @CanView({ role: ['admin'] }) id!: number;
       }
       return registry.decoratorsOf(Keyed);
     };
-    expect(testTool.codeOf(keyed)).toBe('leyyo.core.decorator.conflict');
-    expect(testTool.codeOf(() => CanView({}))).toBe('leyyo.security.field-access.no-values');
+    assert.equal(testTool.codeOf(keyed), 'leyyo.core.decorator.conflict');
+    assert.equal(
+      testTool.codeOf(() => CanView({})),
+      'leyyo.security.field-access.no-values',
+    );
   });
 
-  it('[4.1.7] a handler response follows the caller loaded by the security chain', async () => {
+  test('[4.1.7] a handler response follows the caller loaded by the security chain', async () => {
     const hostDef = defineHost({ fqn: 'access-test.Api', context: 'http' });
     const Api = hostDef.factory(() => hostDef.decorate());
     const getDef = defineEndpoint<string>({ fqn: 'access-test.Get', context: 'http' });
@@ -180,14 +191,14 @@ describe('[4.1] field rules', () => {
         container: new Container({ classes: [EmployeeApi] }),
         pipeline: new PipelineSettings(),
       }).invoke(raw);
-    expect(await run({})).toMatchObject({ ok: true, body: { id: 1, name: 'Ada' } });
-    expect(await run({ perms: ['salary.read'] })).toMatchObject({
+    testMatch.like(await run({}), { ok: true, body: { id: 1, name: 'Ada' } });
+    testMatch.like(await run({ perms: ['salary.read'] }), {
       ok: true,
       body: { salary: 100 },
     });
   });
 
-  it('[4.1.8] a permission of a field rule is decided as for @HasPermission: glo:, this:, @Resource', () => {
+  test('[4.1.8] a permission of a field rule is decided as for @HasPermission: glo:, this:, @Resource', () => {
     permissionEvaluation.$testUseProject('hr');
     try {
       @Resource('payroll')
@@ -197,33 +208,36 @@ describe('[4.1] field rules', () => {
         @DenyUpdate({ permission: ['this:freeze'] })
         net?: number;
       }
-      expect(fieldAccess.canView(Payslip, 'net', { permissions: ['glo:audit'] })).toBe(false);
-      expect(fieldAccess.canView(Payslip, 'net', { permissions: ['payroll:audit'] })).toBe(false);
-      expect(fieldAccess.canView(Payslip, 'net', { permissions: ['audit'] })).toBe(true);
+      assert.equal(fieldAccess.canView(Payslip, 'net', { permissions: ['glo:audit'] }), false);
+      assert.equal(fieldAccess.canView(Payslip, 'net', { permissions: ['payroll:audit'] }), false);
+      assert.equal(fieldAccess.canView(Payslip, 'net', { permissions: ['audit'] }), true);
       const before = Object.assign(new Payslip(), { net: 1 });
-      expect(
+      testMatch.same(
         fieldAccess.check(Payslip, before, { net: 2 }, { permissions: ['hr:freeze'] }),
-      ).toEqual(['net']);
-      expect(fieldAccess.check(Payslip, before, { net: 2 }, {})).toEqual([]);
+        ['net'],
+      );
+      testMatch.same(fieldAccess.check(Payslip, before, { net: 2 }, {}), []);
     } finally {
       permissionEvaluation.$testReset();
     }
   });
 
-  it('[4.1.9] an unchanged object is no update, whatever the order of its keys', () => {
-    expect(fieldAccess.operationOf({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 })).toBe(
+  test('[4.1.9] an unchanged object is no update, whatever the order of its keys', () => {
+    assert.equal(
+      fieldAccess.operationOf({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 }),
       undefined,
     );
-    expect(fieldAccess.operationOf({ a: 1, b: undefined }, { a: 1 })).toBeUndefined();
-    expect(fieldAccess.operationOf([1, 2], [2, 1])).toBe('update');
-    expect(fieldAccess.operationOf({ a: 1 }, { a: 1, b: 2 })).toBe('update');
-    expect(fieldAccess.operationOf(new Date(5), new Date(5))).toBeUndefined();
-    expect(fieldAccess.operationOf(new Date(5), new Date(6))).toBe('update');
+    assert.equal(fieldAccess.operationOf({ a: 1, b: undefined }, { a: 1 }), undefined);
+    assert.equal(fieldAccess.operationOf([1, 2], [2, 1]), 'update');
+    assert.equal(fieldAccess.operationOf({ a: 1 }, { a: 1, b: 2 }), 'update');
+    assert.equal(fieldAccess.operationOf(new Date(5), new Date(5)), undefined);
+    assert.equal(fieldAccess.operationOf(new Date(5), new Date(6)), 'update');
     const loop: Record<string, unknown> = { a: 1 };
     loop['self'] = loop;
-    expect(fieldAccess.operationOf(loop, { a: 1, self: {} })).toBe('update');
+    assert.equal(fieldAccess.operationOf(loop, { a: 1, self: {} }), 'update');
     const record = { salary: 1, title: { en: 'dev', tr: 'gel' } };
-    expect(fieldAccess.check(Employee, record, { title: { tr: 'gel', en: 'dev' } }, {})).toEqual(
+    testMatch.same(
+      fieldAccess.check(Employee, record, { title: { tr: 'gel', en: 'dev' } }, {}),
       [],
     );
   });

@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import {
   AUTH_CLAIMS,
   compileHandler,
@@ -9,7 +11,6 @@ import {
   Field,
   PipelineSettings,
   registry,
-  type DeveloperError,
 } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
@@ -127,51 +128,53 @@ afterAll(() => {
 });
 
 describe('[1.1] record rules on repositories', () => {
-  it('[1.1.1] a list of @AuthorizeQuery reads only what the caller may see, paged', async () => {
-    expect(await run('list', 'u1')).toMatchObject({ ok: true, body: 'n1/2' });
-    expect(await run('all', 'u1')).toMatchObject({ ok: true, body: '3' });
+  test('[1.1.1] a list of @AuthorizeQuery reads only what the caller may see, paged', async () => {
+    testMatch.like(await run('list', 'u1'), { ok: true, body: 'n1/2' });
+    testMatch.like(await run('all', 'u1'), { ok: true, body: '3' });
   });
 
-  it('[1.1.2] a read of @AuthorizeRecord does not find a record the caller may not see', async () => {
-    expect(await run('one', 'u1')).toMatchObject({ ok: true, body: 'hidden' });
+  test('[1.1.2] a read of @AuthorizeRecord does not find a record the caller may not see', async () => {
+    testMatch.like(await run('one', 'u1'), { ok: true, body: 'hidden' });
   });
 
-  it('[1.1.3] installed once', () => {
-    expect(() => {
-      securityEntity.install();
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.applier-set' }) as DeveloperError,
+  test('[1.1.3] installed once', () => {
+    assert.throws(
+      () => {
+        securityEntity.install();
+      },
+      testMatch.error({ code: 'leyyo.security.record.applier-set' }),
     );
   });
 });
 
 describe('[1.2] list indexes of the record ACL', () => {
-  it('[1.2.1] every record collection gets a list index per token list of the config', () => {
+  test('[1.2.1] every record collection gets a list index per token list of the config', () => {
     const notesPlan = entitySchema.plan().find((c) => c.collection === 'notes');
     const lists = (notesPlan?.indexes ?? []).filter((i) => i.isList === true);
-    expect(lists.map((i) => i.fields)).toEqual([
-      ['acl.allowTokens'],
-      ['_auth.denyTokens'],
-      ['_auth.inheritLineage'],
-      ['_auth.lineage'],
-    ]);
-    expect(lists.map((i) => i.name)).toEqual([
-      'ix_notes_acl_allow_tokens',
-      'ix_notes_auth_deny_tokens',
-      'ix_notes_auth_inherit_lineage',
-      'ix_notes_auth_lineage',
-    ]);
+    testMatch.same(
+      lists.map((i) => i.fields),
+      [['acl.allowTokens'], ['_auth.denyTokens'], ['_auth.inheritLineage'], ['_auth.lineage']],
+    );
+    testMatch.same(
+      lists.map((i) => i.name),
+      [
+        'ix_notes_acl_allow_tokens',
+        'ix_notes_auth_deny_tokens',
+        'ix_notes_auth_inherit_lineage',
+        'ix_notes_auth_lineage',
+      ],
+    );
   });
 
-  it('[1.2.2] the plan text marks them as list indexes', () => {
+  test('[1.2.2] the plan text marks them as list indexes', () => {
     const text = entitySchema.format(entitySchema.plan());
-    expect(text).toMatch(/ix_notes_acl_allow_tokens +list \(acl\.allowTokens\)/);
-    expect(text).toMatch(/ix_notes_auth_lineage +list \(_auth\.lineage\)/);
+    assert.match(text, /ix_notes_acl_allow_tokens +list \(acl\.allowTokens\)/);
+    assert.match(text, /ix_notes_auth_lineage +list \(_auth\.lineage\)/);
   });
 });
 
 describe('[1.3] record rules on writes', () => {
-  it('[1.3.1] a write of @AuthorizeRecord is filtered with its action', async () => {
-    expect(await run('write', 'u1')).toMatchObject({ ok: true, body: 'filtered' });
+  test('[1.3.1] a write of @AuthorizeRecord is filtered with its action', async () => {
+    testMatch.like(await run('write', 'u1'), { ok: true, body: 'filtered' });
   });
 });

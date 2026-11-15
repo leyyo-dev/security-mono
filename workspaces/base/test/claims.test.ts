@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { AUTH_CLAIMS, registry, type AnyClass, type DeveloperError } from '@leyyo/core';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
+import { AUTH_CLAIMS, registry, type AnyClass } from '@leyyo/core';
 import {
   AllowClaim,
   Authenticate,
@@ -48,54 +50,56 @@ function run(member: string, claims: Record<string, unknown>, cls: AnyClass = Cl
 }
 
 describe('[9.1] claim rules', () => {
-  it('[9.1.1] values OR-ed, decorators AND-ed, nested and list claims, a deny refuses', async () => {
+  test('[9.1.1] values OR-ed, decorators AND-ed, nested and list claims, a deny refuses', async () => {
     const ok = { tier: 'gold', address: { country: 'TR' }, env: 'prod' };
-    expect(await run('a', ok)).toMatchObject({ ok: true });
-    expect(await run('a', { ...ok, tier: ['silver', 'platinum'] })).toMatchObject({ ok: true });
-    expect(await run('a', { ...ok, tier: 'silver' })).toMatchObject({
+    testMatch.like(await run('a', ok), { ok: true });
+    testMatch.like(await run('a', { ...ok, tier: ['silver', 'platinum'] }), { ok: true });
+    testMatch.like(await run('a', { ...ok, tier: 'silver' }), {
       status: 403,
       body: { name: 'leyyo.security.ClaimRequiredError', params: { claim: 'tier' } },
     });
-    expect(await run('a', { ...ok, env: 'sandbox' })).toMatchObject({
+    testMatch.like(await run('a', { ...ok, env: 'sandbox' }), {
       status: 403,
       body: { name: 'leyyo.security.ClaimDeniedError' },
     });
-    expect(await run('a', { tier: 'gold', env: 'prod' })).toMatchObject({ status: 403 });
+    testMatch.like(await run('a', { tier: 'gold', env: 'prod' }), { status: 403 });
   });
 
-  it('[9.1.2] strict equality, a needed claim and a test; a missing claim fails', async () => {
-    expect(await run('a', { tier: 'gold', address: { country: 'tr' } })).toMatchObject({
+  test('[9.1.2] strict equality, a needed claim and a test; a missing claim fails', async () => {
+    testMatch.like(await run('a', { tier: 'gold', address: { country: 'tr' } }), {
       status: 403,
     });
-    expect(await run('b', { tier: 'gold', employee_no: 'E1', age: 30 })).toMatchObject({
+    testMatch.like(await run('b', { tier: 'gold', employee_no: 'E1', age: 30 }), {
       ok: true,
     });
-    expect(await run('b', { tier: 'gold', age: 30 })).toMatchObject({ status: 403 });
-    expect(await run('b', { tier: 'gold', employee_no: 'E1', age: '30' })).toMatchObject({
+    testMatch.like(await run('b', { tier: 'gold', age: 30 }), { status: 403 });
+    testMatch.like(await run('b', { tier: 'gold', employee_no: 'E1', age: '30' }), {
       status: 403,
     });
   });
 
-  it('[9.1.3] @SkipClaim cancels the class rule of one claim', async () => {
-    expect(await run('c', {})).toMatchObject({ ok: true });
+  test('[9.1.3] @SkipClaim cancels the class rule of one claim', async () => {
+    testMatch.like(await run('c', {}), { ok: true });
   });
 
-  it('[9.1.4] a rule needs a name and, to compare, values', () => {
-    expect(() => AllowClaim('tier')).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.claim.no-values' }) as DeveloperError,
+  test('[9.1.4] a rule needs a name and, to compare, values', () => {
+    assert.throws(
+      () => AllowClaim('tier'),
+      testMatch.error({ code: 'leyyo.security.claim.no-values' }),
     );
-    expect(() => RequireClaim('')).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.claim.no-name' }) as DeveloperError,
+    assert.throws(
+      () => RequireClaim(''),
+      testMatch.error({ code: 'leyyo.security.claim.no-name' }),
     );
   });
 });
 
 describe('[9.2] claim texts', () => {
-  it('[9.2.1] a text alone or the texts of a list; empty texts and other types are left out', () => {
-    expect(claimTexts.of('a')).toEqual(['a']);
-    expect(claimTexts.of('')).toEqual([]);
-    expect(claimTexts.of(['a', 1, '', 'b'])).toEqual(['a', 'b']);
-    expect(claimTexts.of(undefined)).toEqual([]);
-    expect(claimTexts.of({ a: 'b' })).toEqual([]);
+  test('[9.2.1] a text alone or the texts of a list; empty texts and other types are left out', () => {
+    testMatch.same(claimTexts.of('a'), ['a']);
+    testMatch.same(claimTexts.of(''), []);
+    testMatch.same(claimTexts.of(['a', 1, '', 'b']), ['a', 'b']);
+    testMatch.same(claimTexts.of(undefined), []);
+    testMatch.same(claimTexts.of({ a: 'b' }), []);
   });
 });

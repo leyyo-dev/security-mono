@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   compileHandler,
   Container,
@@ -8,7 +9,7 @@ import {
   registry,
   type AnyClass,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   Allow,
   Authenticate,
@@ -80,44 +81,45 @@ afterEach(() => {
 });
 
 describe('[3.1] policy engine', () => {
-  it('[3.1.1] one matching allow is enough; no matching rule denies', async () => {
-    expect(await policy.can('read', new Order(1, 'ada'), ada)).toBe(true);
-    expect(await policy.can('read', new Order(1, 'bob'), ada)).toBe(false);
-    expect(await policy.can('read', new Order(1, 'bob'), admin)).toBe(true);
-    expect(await policy.can('delete', new Order(1, 'ada'), ada)).toBe(false);
-    expect(await policy.can('archive', new Order(1, 'ada'), admin)).toBe(false);
+  test('[3.1.1] one matching allow is enough; no matching rule denies', async () => {
+    assert.equal(await policy.can('read', new Order(1, 'ada'), ada), true);
+    assert.equal(await policy.can('read', new Order(1, 'bob'), ada), false);
+    assert.equal(await policy.can('read', new Order(1, 'bob'), admin), true);
+    assert.equal(await policy.can('delete', new Order(1, 'ada'), ada), false);
+    assert.equal(await policy.can('archive', new Order(1, 'ada'), admin), false);
   });
 
-  it('[3.1.2] a matching deny wins over every allow', async () => {
+  test('[3.1.2] a matching deny wins over every allow', async () => {
     const closed = new Order(1, 'ada', 'closed');
-    expect(await policy.can('read', closed, ada)).toBe(true);
-    expect(await policy.can('update', closed, ada)).toBe(false);
-    expect(await policy.can('delete', closed, admin)).toBe(false);
+    assert.equal(await policy.can('read', closed, ada), true);
+    assert.equal(await policy.can('update', closed, ada), false);
+    assert.equal(await policy.can('delete', closed, admin), false);
   });
 
-  it('[3.1.3] covers subclasses of the record class and plain objects through for()', async () => {
-    expect(await policy.can('update', new RushOrder(2, 'ada'), ada)).toBe(true);
-    expect(policy.policyOf(RushOrder)).toBe(OrderPolicy);
+  test('[3.1.3] covers subclasses of the record class and plain objects through for()', async () => {
+    assert.equal(await policy.can('update', new RushOrder(2, 'ada'), ada), true);
+    assert.equal(policy.policyOf(RushOrder), OrderPolicy);
     const row = { id: 3, ownerId: 'ada', status: 'open' as const };
-    expect(await policy.for(Order).can('update', row, ada)).toBe(true);
-    expect(await testTool.rejectionCodeOf(() => policy.can('read', row, ada))).toBe(
+    assert.equal(await policy.for(Order).can('update', row, ada), true);
+    assert.equal(
+      await testTool.rejectionCodeOf(() => policy.can('read', row, ada)),
       'leyyo.security.policy.missing',
     );
   });
 
-  it('[3.1.4] authorize throws a 403 of the security group and logs the denial', async () => {
+  test('[3.1.4] authorize throws a 403 of the security group and logs the denial', async () => {
     const lines = logger.$testCapture();
     await policy.authorize('read', new Order(1, 'ada'), ada);
     const error = await testTool.rejectionOf(() =>
       policy.authorize('update', new Order(1, 'bob'), ada),
     );
-    expect(error).toBeInstanceOf(PolicyDeniedError);
-    const denied = error as PolicyDeniedError;
-    expect(denied.name).toBe('PolicyDeniedError');
-    expect(denied.group).toBe('security');
-    expect(denied.params).toMatchObject({ $status: 403, action: 'update', policy: 'OrderPolicy' });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({
+    assert.ok(error instanceof PolicyDeniedError);
+    const denied = error;
+    assert.equal(denied.name, 'PolicyDeniedError');
+    assert.equal(denied.group, 'security');
+    testMatch.like(denied.params, { $status: 403, action: 'update', policy: 'OrderPolicy' });
+    assert.equal(lines.length, 1);
+    testMatch.like(lines[0], {
       level: 'info',
       message: 'access denied',
       tags: ['security'],
@@ -125,21 +127,26 @@ describe('[3.1] policy engine', () => {
     });
   });
 
-  it('[3.1.5] filter keeps the allowed records in their order', async () => {
+  test('[3.1.5] filter keeps the allowed records in their order', async () => {
     const orders = [new Order(1, 'ada'), new Order(2, 'bob'), new Order(3, 'ada')];
-    expect((await policy.filter('read', orders, ada)).map((o) => o.id)).toEqual([1, 3]);
+    testMatch.same(
+      (await policy.filter('read', orders, ada)).map((o) => o.id),
+      [1, 3],
+    );
   });
 
-  it('[3.1.6] refuses a missing subject, a rule without a boolean and empty rules', async () => {
-    expect(await testTool.rejectionCodeOf(() => policy.can('read', new Order(1, 'ada')))).toBe(
+  test('[3.1.6] refuses a missing subject, a rule without a boolean and empty rules', async () => {
+    assert.equal(
+      await testTool.rejectionCodeOf(() => policy.can('read', new Order(1, 'ada'))),
       'leyyo.security.policy.no-subject',
     );
-    expect(policy.policyOf(Invoice)).toBe(InvoicePolicy);
-    expect(await testTool.rejectionCodeOf(() => policy.can('read', new Invoice(5), ada))).toBe(
+    assert.equal(policy.policyOf(Invoice), InvoicePolicy);
+    assert.equal(
+      await testTool.rejectionCodeOf(() => policy.can('read', new Invoice(5), ada)),
       'leyyo.security.policy.not-boolean',
     );
-    expect(() => Allow()).toThrow('@Allow needs at least one action');
-    expect(() => Authorize('')).toThrow('@Authorize needs an action');
+    assert.throws(() => Allow(), { message: /@Allow needs at least one action/ });
+    assert.throws(() => Authorize(''), { message: /@Authorize needs an action/ });
   });
 });
 
@@ -228,51 +235,55 @@ function run(member: string, raw: Raw, cls: AnyClass = OrderApi) {
 }
 
 describe('[3.2] @Authorize and @LoadSubject', () => {
-  it('[3.2.1] the subject is loaded after authentication and permissions', () => {
+  test('[3.2.1] the subject is loaded after authentication and permissions', () => {
     const plan = compileHandler(OrderApi, 'one', {
       container: new Container({ classes: [OrderApi] }),
       pipeline: new PipelineSettings(),
     });
-    expect(plan.middleware.map((m) => m.def.fqn.replace(/^leyyo\.(core|security)\./, ''))).toEqual([
-      'Authenticate',
-      'LoadPermissions',
-      'LoadSubject',
-      'Authorize',
-    ]);
+    testMatch.same(
+      plan.middleware.map((m) => m.def.fqn.replace(/^leyyo\.(core|security)\./, '')),
+      ['Authenticate', 'LoadPermissions', 'LoadSubject', 'Authorize'],
+    );
   });
 
-  it('[3.2.2] a record must be allowed', async () => {
-    expect(await run('one', { userId: 'ada' })).toMatchObject({ ok: true });
-    expect(await run('one', { userId: 'bob' })).toMatchObject({
+  test('[3.2.2] a record must be allowed', async () => {
+    testMatch.like(await run('one', { userId: 'ada' }), { ok: true });
+    testMatch.like(await run('one', { userId: 'bob' }), {
       status: 403,
       body: { name: 'leyyo.security.PolicyDeniedError' },
     });
   });
 
-  it('[3.2.3] a list is filtered by default, denied as a whole with list: deny', async () => {
+  test('[3.2.3] a list is filtered by default, denied as a whole with list: deny', async () => {
     const listed = await run('list', { userId: 'ada' });
-    expect(listed.ok).toBe(true);
-    expect((listed.ok ? (listed.body as Order[]) : []).map((o) => o.id)).toEqual([1, 3]);
-    expect(await run('strict', { userId: 'ada' })).toMatchObject({ status: 403 });
+    assert.equal(listed.ok, true);
+    testMatch.same(
+      (listed.body as Order[]).map((o) => o.id),
+      [1, 3],
+    );
+    testMatch.like(await run('strict', { userId: 'ada' }), { status: 403 });
   });
 
-  it('[3.2.4] plain objects are checked with the record class given', async () => {
-    expect(await run('rows', { userId: 'bob' })).toMatchObject({
+  test('[3.2.4] plain objects are checked with the record class given', async () => {
+    testMatch.like(await run('rows', { userId: 'bob' }), {
       ok: true,
       body: [{ ownerId: 'bob' }],
     });
   });
 
-  it('[3.2.5] a list answer { items, pagination } is filtered by its items; the pagination is kept', async () => {
+  test('[3.2.5] a list answer { items, pagination } is filtered by its items; the pagination is kept', async () => {
     const page = await run('page', { userId: 'ada' }, PageApi);
-    expect(page.ok).toBe(true);
-    const body = (page.ok ? page.body : undefined) as Page<Order> | undefined;
-    expect(body?.items.map((o) => o.id)).toEqual([1, 3]);
-    expect(body?.pagination).toEqual({ limit: 10, offset: 0, total: 3 });
-    expect(await run('rows', { userId: 'bob' }, PageApi)).toMatchObject({
+    assert.equal(page.ok, true);
+    const body = page.body as Page<Order> | undefined;
+    testMatch.same(
+      body?.items.map((o) => o.id),
+      [1, 3],
+    );
+    testMatch.same(body?.pagination, { limit: 10, offset: 0, total: 3 });
+    testMatch.like(await run('rows', { userId: 'bob' }, PageApi), {
       ok: true,
       body: { items: [{ ownerId: 'bob' }] },
     });
-    expect(await run('strict', { userId: 'ada' }, PageApi)).toMatchObject({ status: 403 });
+    testMatch.like(await run('strict', { userId: 'ada' }, PageApi), { status: 403 });
   });
 });

@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { AUTH_CLAIMS, registry, type DeveloperError } from '@leyyo/core';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
+import { AUTH_CLAIMS, registry } from '@leyyo/core';
 import {
   Authenticate,
   AuthorizeQuery,
@@ -74,7 +76,7 @@ const notIn = (path: string, values: string[]) => ({
 });
 
 describe('[14.1] record conditions', () => {
-  it('[14.1.1] the owner, or open and not denied; the classification and the boundaries', async () => {
+  test('[14.1.1] the owner, or open and not denied; the classification and the boundaries', async () => {
     useSubject();
     subject = {
       user: 'u1',
@@ -84,7 +86,7 @@ describe('[14.1] record conditions', () => {
       classifications: ['public', 'internal'],
       boundaries: [{ location: ['l1', 'l2'], customer: ['c1'] }, { location: ['l3'] }],
     };
-    expect(await recordAccess.conditions('see', Voucher)).toEqual([
+    testMatch.same(await recordAccess.conditions('see', Voucher), [
       {
         or: [
           [{ path: 'createdBy', op: 'eq', values: ['u1'] }],
@@ -119,14 +121,14 @@ describe('[14.1] record conditions', () => {
         ],
       },
     ]);
-    expect(asked[0]).toMatchObject({ action: 'see', cls: Voucher });
-    expect(asked[0]?.markers.owner).toBe('createdBy');
+    testMatch.like(asked[0], { action: 'see', cls: Voucher });
+    assert.equal(asked[0]?.markers.owner, 'createdBy');
   });
 
-  it('[14.1.2] without a user or tokens only the open records; one term is no OR', async () => {
+  test('[14.1.2] without a user or tokens only the open records; one term is no OR', async () => {
     useSubject();
     subject = { boundaries: [{ location: ['l1'], region: ['r1'] }] };
-    expect(await recordAccess.conditions('see', Voucher)).toEqual([
+    testMatch.same(await recordAccess.conditions('see', Voucher), [
       {
         or: [
           [{ path: '_auth.allowTokens', op: 'undefined' }],
@@ -137,44 +139,51 @@ describe('[14.1] record conditions', () => {
     ]);
   });
 
-  it('[14.1.3] none, all, no classification, no term', async () => {
+  test('[14.1.3] none, all, no classification, no term', async () => {
     useSubject();
     subject = 'none';
-    expect(await recordAccess.conditions('see', Voucher)).toBe('none');
+    assert.equal(await recordAccess.conditions('see', Voucher), 'none');
     subject = 'all';
-    expect(await recordAccess.conditions('see', Voucher)).toBeUndefined();
+    assert.equal(await recordAccess.conditions('see', Voucher), undefined);
     subject = { classifications: [] };
-    expect(await recordAccess.conditions('see', Voucher)).toBe('none');
+    assert.equal(await recordAccess.conditions('see', Voucher), 'none');
     subject = { boundaries: [] };
-    expect(await recordAccess.conditions('see', Voucher)).toBe('none');
+    assert.equal(await recordAccess.conditions('see', Voucher), 'none');
     subject = { boundaries: [{ location: [] }] };
-    expect(await recordAccess.conditions('see', Voucher)).toBe('none');
+    assert.equal(await recordAccess.conditions('see', Voucher), 'none');
     // A term on a model the record does not carry does not restrict it.
     subject = { boundaries: [{ location: ['l1'] }, { region: ['r1'] }] };
-    expect(await recordAccess.conditions('see', Voucher)).toHaveLength(1);
+    assert.equal((await recordAccess.conditions('see', Voucher))?.length, 1);
   });
 
-  it('[14.1.4] a subject source is needed, set once', async () => {
-    await expect(recordAccess.conditions('see', Voucher)).rejects.toMatchObject({
-      code: 'leyyo.security.record.no-subject',
-    });
+  test('[14.1.4] a subject source is needed, set once', async () => {
+    await assert.rejects(
+      recordAccess.conditions('see', Voucher),
+      testMatch.error({
+        code: 'leyyo.security.record.no-subject',
+      }),
+    );
     useSubject();
-    expect(() => {
-      useSubject();
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.subject-set' }) as DeveloperError,
+    assert.throws(
+      () => {
+        useSubject();
+      },
+      testMatch.error({ code: 'leyyo.security.record.subject-set' }),
     );
   });
 
-  it('[14.1.5] a class without markers is still ruled: the subject source and the ACL tokens', async () => {
+  test('[14.1.5] a class without markers is still ruled: the subject source and the ACL tokens', async () => {
     useSubject();
     subject = 'none';
-    expect(await recordAccess.conditions('see', Plain)).toBe('none');
-    expect(asked.some((q) => q.cls === Plain)).toBe(true);
+    assert.equal(await recordAccess.conditions('see', Plain), 'none');
+    assert.equal(
+      asked.some((q) => q.cls === Plain),
+      true,
+    );
     subject = 'all';
-    expect(await recordAccess.conditions('see', Plain)).toBeUndefined();
+    assert.equal(await recordAccess.conditions('see', Plain), undefined);
     subject = { user: 'u1', tokens: ['viewer~u1'], classifications: ['public'] };
-    expect(await recordAccess.conditions('see', Plain)).toEqual([
+    testMatch.same(await recordAccess.conditions('see', Plain), [
       {
         or: [
           [{ path: '_auth.allowTokens', op: 'undefined' }],
@@ -188,31 +197,34 @@ describe('[14.1] record conditions', () => {
 });
 
 describe('[14.2] decorators', () => {
-  it('[14.2.1] the action of the call for lists and for one record', async () => {
-    expect(await run('list')).toMatchObject({ ok: true, body: 'see/-' });
-    expect(await run('one')).toMatchObject({ ok: true, body: '-/update' });
-    expect(recordAccess.actionOf('query')).toBeUndefined();
+  test('[14.2.1] the action of the call for lists and for one record', async () => {
+    testMatch.like(await run('list'), { ok: true, body: 'see/-' });
+    testMatch.like(await run('one'), { ok: true, body: '-/update' });
+    assert.equal(recordAccess.actionOf('query'), undefined);
   });
 
-  it('[14.2.2] at start, a source and an applier are needed', () => {
-    expect(() => {
-      recordAccess.verify();
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.no-subject' }) as DeveloperError,
+  test('[14.2.2] at start, a source and an applier are needed', () => {
+    assert.throws(
+      () => {
+        recordAccess.verify();
+      },
+      testMatch.error({ code: 'leyyo.security.record.no-subject' }),
     );
     useSubject();
-    expect(() => {
-      recordAccess.verify();
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.no-applier' }) as DeveloperError,
+    assert.throws(
+      () => {
+        recordAccess.verify();
+      },
+      testMatch.error({ code: 'leyyo.security.record.no-applier' }),
     );
     recordAccess.useApplier('test');
     recordAccess.verify();
   });
 
-  it('[14.2.3] an action is needed', () => {
-    expect(() => AuthorizeQuery(' ')).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.record.no-action' }) as DeveloperError,
+  test('[14.2.3] an action is needed', () => {
+    assert.throws(
+      () => AuthorizeQuery(' '),
+      testMatch.error({ code: 'leyyo.security.record.no-action' }),
     );
   });
 });

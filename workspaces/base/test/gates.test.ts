@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import {
   AUTH_CLAIMS,
   Container,
@@ -7,7 +9,6 @@ import {
   PERMISSIONS,
   registry,
   type AnyClass,
-  type DeveloperError,
 } from '@leyyo/core';
 import {
   Authenticate,
@@ -54,48 +55,53 @@ afterEach(() => {
 });
 
 describe('[12.1] gates', () => {
-  it('[12.1.1] every gate of an endpoint must pass; the first closed one is named', async () => {
+  test('[12.1.1] every gate of an endpoint must pass; the first closed one is named', async () => {
     gates.register('work-hours', (q) => claim(q, 'hour') === 10);
     gates.register('mfa-recent', (q) => claim(q, 'mfa') === true);
-    expect(await run('export', { hour: 10, mfa: true })).toMatchObject({ ok: true });
-    expect(await run('export', { hour: 22, mfa: true })).toMatchObject({
+    testMatch.like(await run('export', { hour: 10, mfa: true }), { ok: true });
+    testMatch.like(await run('export', { hour: 22, mfa: true }), {
       status: 403,
       body: { name: 'leyyo.security.GateClosedError', params: { gate: 'work-hours' } },
     });
-    expect(await run('export', { hour: 10 })).toMatchObject({
+    testMatch.like(await run('export', { hour: 10 }), {
       body: { params: { gate: 'mfa-recent' } },
     });
   });
 
-  it('[12.1.2] a gate reads what IAM granted; an evaluator asks with the action and resource', () => {
+  test('[12.1.2] a gate reads what IAM granted; an evaluator asks with the action and resource', () => {
     const asked: GateQuestion[] = [];
     gates.register('owner-only', (q) => {
       asked.push(q);
       return q.scope.find(PERMISSIONS)?.includes('report:export') === true;
     });
     const scope = { find: () => ['report:export'] as never };
-    expect(gates.passes(['owner-only'], scope, 'export', 'report')).toBe(true);
-    expect(gates.passes([], scope)).toBe(true);
-    expect(asked[0]).toMatchObject({ gate: 'owner-only', action: 'export', resource: 'report' });
+    assert.equal(gates.passes(['owner-only'], scope, 'export', 'report'), true);
+    assert.equal(gates.passes([], scope), true);
+    testMatch.like(asked[0], { gate: 'owner-only', action: 'export', resource: 'report' });
   });
 
-  it('[12.1.3] an unknown gate fails at start and when asked; a name is registered once', () => {
+  test('[12.1.3] an unknown gate fails at start and when asked; a name is registered once', () => {
     gates.register('work-hours', () => true);
-    expect(() => {
-      gates.verify();
-    }).toThrow(expect.objectContaining({ code: 'leyyo.security.gate.unknown' }) as DeveloperError);
-    expect(() => gates.passes(['nope'], { find: () => undefined })).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.gate.unknown' }) as DeveloperError,
+    assert.throws(
+      () => {
+        gates.verify();
+      },
+      testMatch.error({ code: 'leyyo.security.gate.unknown' }),
     );
-    expect(() => {
-      gates.register('work-hours', () => true);
-    }).toThrow(expect.objectContaining({ code: 'leyyo.security.gate.gate-set' }) as DeveloperError);
-    expect(() => Gate()).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.gate.no-name' }) as DeveloperError,
+    assert.throws(
+      () => gates.passes(['nope'], { find: () => undefined }),
+      testMatch.error({ code: 'leyyo.security.gate.unknown' }),
     );
+    assert.throws(
+      () => {
+        gates.register('work-hours', () => true);
+      },
+      testMatch.error({ code: 'leyyo.security.gate.gate-set' }),
+    );
+    assert.throws(() => Gate(), testMatch.error({ code: 'leyyo.security.gate.no-name' }));
   });
 
-  it('[12.1.4] @GateHandler methods become gates at start and leave at stop', () => {
+  test('[12.1.4] @GateHandler methods become gates at start and leave at stop', () => {
     @Injectable()
     class OfficeGates {
       readonly openHour = 10;
@@ -115,15 +121,15 @@ describe('[12.1] gates', () => {
       .find((e) => e.name === 'leyyo.security.GateHandler');
     const detach = extension?.attach(new Container({ classes: [OfficeGates] }));
     const scope = { find: () => ({ hour: 10, mfa: true }) as never };
-    expect(gates.passes(['work-hours', 'mfa-recent'], scope)).toBe(true);
+    assert.equal(gates.passes(['work-hours', 'mfa-recent'], scope), true);
     detach?.();
-    expect(gates.has('work-hours')).toBe(false);
+    assert.equal(gates.has('work-hours'), false);
   });
 
-  it('[12.1.5] names lists the gates, sorted', () => {
+  test('[12.1.5] names lists the gates, sorted', () => {
     gates.register('b-gate', () => true);
     gates.register('a-gate', () => true);
-    expect(gates.names()).toEqual(expect.arrayContaining(['a-gate', 'b-gate']));
-    expect([...gates.names()]).toEqual([...gates.names()].sort());
+    testMatch.same(gates.names(), testMatch.someOf(['a-gate', 'b-gate']));
+    testMatch.same([...gates.names()], [...gates.names()].sort());
   });
 });

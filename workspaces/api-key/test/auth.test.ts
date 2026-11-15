@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import {
   asl,
   AUTH_CLAIMS,
@@ -7,7 +9,6 @@ import {
   HandlerContext,
   registry,
   type CallRequest,
-  type DeveloperError,
 } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { Authenticate, CredentialsInvalidError } from '@leyyo/security';
@@ -49,8 +50,8 @@ async function authenticate(given: CallRequest) {
 }
 
 describe('[1.1] the api-key scheme', () => {
-  it('[1.1.1] a known key in the header writes the client and the user', async () => {
-    expect(await authenticate({ headers: { 'api-key': 'k-partner' }, query: {} })).toMatchObject({
+  test('[1.1.1] a known key in the header writes the client and the user', async () => {
+    testMatch.like(await authenticate({ headers: { 'api-key': 'k-partner' }, query: {} }), {
       ok: true,
       scheme: 'api-key',
       claims: { azp: 'partner-a', sub: 'u-bot' },
@@ -59,25 +60,27 @@ describe('[1.1] the api-key scheme', () => {
     });
   });
 
-  it('[1.1.2] an unknown key is a CredentialsInvalidError; none is 401', async () => {
-    await expect(
+  test('[1.1.2] an unknown key is a CredentialsInvalidError; none is 401', async () => {
+    await assert.rejects(
       authenticate({ headers: { 'api-key': 'k-other' }, query: {} }),
-    ).rejects.toBeInstanceOf(CredentialsInvalidError);
-    expect(await authenticate({ headers: {}, query: {} })).toMatchObject({ ok: false });
+      CredentialsInvalidError,
+    );
+    testMatch.like(await authenticate({ headers: {}, query: {} }), { ok: false });
   });
 
-  it('[1.1.3] the query is read only when it is turned on', async () => {
+  test('[1.1.3] the query is read only when it is turned on', async () => {
     const given = { headers: {}, query: { apiKey: 'k-partner' } };
-    expect(await authenticate(given)).toMatchObject({ ok: false });
+    testMatch.like(await authenticate(given), { ok: false });
     apiKeyAuth.settings.configure({ query: true });
-    expect(await authenticate(given)).toMatchObject({ ok: true });
+    testMatch.like(await authenticate(given), { ok: true });
   });
 
-  it('[1.1.4] the scheme needs a verifier', () => {
-    expect(() => {
-      apiKeyAuth.install(undefined as unknown as ApiKeyVerifier);
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.api-key.no-verifier' }) as DeveloperError,
+  test('[1.1.4] the scheme needs a verifier', () => {
+    assert.throws(
+      () => {
+        apiKeyAuth.install(undefined as unknown as ApiKeyVerifier);
+      },
+      testMatch.error({ code: 'leyyo.security.api-key.no-verifier' }),
     );
   });
 });

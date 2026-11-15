@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { BaseError, DeveloperError, getFqn } from '@leyyo/core';
 import * as security from '@leyyo/security';
 
@@ -8,7 +10,7 @@ const en = JSON.parse(
 ) as Record<string, Record<string, unknown>>;
 
 describe('[5.1] en texts', () => {
-  it('[5.1.1] every exported error class has a text', () => {
+  test('[5.1.1] every exported error class has a text', () => {
     const texts = en['leyyo.security.error'] ?? {};
     const exported: unknown[] = Object.values(security);
     const errors = exported.filter(
@@ -17,17 +19,19 @@ describe('[5.1] en texts', () => {
         v.prototype instanceof BaseError &&
         !(v.prototype instanceof DeveloperError),
     );
-    expect(errors.length).toBeGreaterThan(0);
+    assert.ok(errors.length > 0);
     for (const error of errors) {
-      expect(typeof texts[error.name] === 'string' && texts[error.name] !== '', error.name).toBe(
+      assert.equal(
+        typeof texts[error.name] === 'string' && texts[error.name] !== '',
         true,
+        error.name,
       );
     }
   });
 
-  it('[5.1.2] every field operation is registered and has a text', () => {
-    expect(getFqn(security.FieldOperationItems)).toBe('leyyo.security.FieldOperation');
+  test('[5.1.2] every field operation is registered and has a text', () => {
+    assert.equal(getFqn(security.FieldOperationItems), 'leyyo.security.FieldOperation');
     const texts = en['leyyo.security.FieldOperation'] ?? {};
-    expect(Object.keys(texts).sort()).toEqual([...security.FieldOperationItems].sort());
+    testMatch.same(Object.keys(texts).sort(), [...security.FieldOperationItems].sort());
   });
 });

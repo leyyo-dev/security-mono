@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { registry, stereotypes } from '@leyyo/core';
 import {
   Authenticate,
@@ -11,20 +13,20 @@ import {
 } from '@leyyo/security';
 
 describe('[15.1] stereotypes', () => {
-  it('[15.1.1] the middleware is check:security or interceptor:security', () => {
+  test('[15.1.1] the middleware is check:security or interceptor:security', () => {
     for (const factory of [Authenticate, HasPermission, RequireM2m]) {
-      expect(stereotypes.of(registry.get(factory))).toMatchObject({
+      testMatch.like(stereotypes.of(registry.get(factory)), {
         kind: 'check',
         sub: 'security',
       });
     }
-    expect(stereotypes.of(registry.get(Authorize))).toMatchObject({
+    testMatch.like(stereotypes.of(registry.get(Authorize)), {
       kind: 'interceptor',
       sub: 'security',
     });
   });
 
-  it('[15.1.2] a @Policy class is a policy, a field access decorator an access', () => {
+  test('[15.1.2] a @Policy class is a policy, a field access decorator an access', () => {
     class Order {
       readonly id: string = 'o1';
     }
@@ -32,9 +34,9 @@ describe('[15.1] stereotypes', () => {
     class OrderPolicy {
       readonly name: string = 'orders';
     }
-    expect(stereotypes.of(OrderPolicy)?.kind).toBe('policy');
-    expect(stereotypes.info('policy').suffix).toBe('policy');
-    expect(stereotypes.of(registry.get(CanView))?.kind).toBe('access');
-    expect(stereotypes.of(registry.get(DenyUpdate))?.kind).toBe('access');
+    assert.equal(stereotypes.of(OrderPolicy)?.kind, 'policy');
+    assert.equal(stereotypes.info('policy').suffix, 'policy');
+    assert.equal(stereotypes.of(registry.get(CanView))?.kind, 'access');
+    assert.equal(stereotypes.of(registry.get(DenyUpdate))?.kind, 'access');
   });
 });

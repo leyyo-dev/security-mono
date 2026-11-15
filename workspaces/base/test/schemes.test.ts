@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { AUTH_CLAIMS, type AnyClass, type DeveloperError, type HandlerContext } from '@leyyo/core';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
+import { AUTH_CLAIMS, type AnyClass, type HandlerContext } from '@leyyo/core';
 import { Authenticate, authSchemes, CredentialsInvalidError } from '@leyyo/security';
 import { httpFixture, invokeHandler } from './support.ts';
 
@@ -44,54 +46,57 @@ afterEach(() => {
 });
 
 describe('[11.1] authentication schemes', () => {
-  it('[11.1.1] the one credential of the listed schemes decides; none is 401, two are 400', async () => {
+  test('[11.1.1] the one credential of the listed schemes decides; none is 401, two are 400', async () => {
     authSchemes.register('jwt', scheme('jwt'));
     authSchemes.register('api-key', scheme('api-key'));
-    expect(await run('both', { jwt: 'u1' })).toMatchObject({ ok: true });
-    expect(await run('both', { 'api-key': 'k1' })).toMatchObject({ ok: true });
-    expect(await run('both', {})).toMatchObject({ status: 401 });
-    expect(await run('both', { jwt: 'u1', 'api-key': 'k1' })).toMatchObject({
+    testMatch.like(await run('both', { jwt: 'u1' }), { ok: true });
+    testMatch.like(await run('both', { 'api-key': 'k1' }), { ok: true });
+    testMatch.like(await run('both', {}), { status: 401 });
+    testMatch.like(await run('both', { jwt: 'u1', 'api-key': 'k1' }), {
       status: 400,
       body: { name: 'leyyo.security.MultipleCredentialsError' },
     });
   });
 
-  it('[11.1.2] an invalid credential never falls through to the next scheme', async () => {
+  test('[11.1.2] an invalid credential never falls through to the next scheme', async () => {
     authSchemes.register('jwt', scheme('jwt'));
     authSchemes.register('api-key', scheme('api-key'));
-    expect(await run('both', { jwt: 'bad' })).toMatchObject({
+    testMatch.like(await run('both', { jwt: 'bad' }), {
       status: 401,
       body: { name: 'leyyo.security.CredentialsInvalidError' },
     });
   });
 
-  it('[11.1.3] a bare @Authenticate() uses the defaults', async () => {
+  test('[11.1.3] a bare @Authenticate() uses the defaults', async () => {
     authSchemes.register('jwt', scheme('jwt'));
     authSchemes.register('api-key', scheme('api-key'));
-    expect(authSchemes.defaults).toEqual(['jwt']);
-    expect(await run('plain', { 'api-key': 'k1' })).toMatchObject({ status: 401 });
+    testMatch.same(authSchemes.defaults, ['jwt']);
+    testMatch.like(await run('plain', { 'api-key': 'k1' }), { status: 401 });
     authSchemes.useDefaults('api-key');
-    expect(await run('plain', { 'api-key': 'k1' })).toMatchObject({ ok: true });
+    testMatch.like(await run('plain', { 'api-key': 'k1' }), { ok: true });
   });
 
-  it('[11.1.4] an unknown scheme fails at start; a name is registered once', () => {
+  test('[11.1.4] an unknown scheme fails at start; a name is registered once', () => {
     authSchemes.register('jwt', scheme('jwt'));
-    expect(() => {
-      authSchemes.verify();
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.auth.unknown-scheme' }) as DeveloperError,
+    assert.throws(
+      () => {
+        authSchemes.verify();
+      },
+      testMatch.error({ code: 'leyyo.security.auth.unknown-scheme' }),
     );
     authSchemes.register('api-key', scheme('api-key'));
     authSchemes.verify();
-    expect(() => {
-      authSchemes.register('jwt', scheme('jwt'));
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.auth.scheme-set' }) as DeveloperError,
+    assert.throws(
+      () => {
+        authSchemes.register('jwt', scheme('jwt'));
+      },
+      testMatch.error({ code: 'leyyo.security.auth.scheme-set' }),
     );
-    expect(() => {
-      authSchemes.useDefaults();
-    }).toThrow(
-      expect.objectContaining({ code: 'leyyo.security.auth.no-scheme' }) as DeveloperError,
+    assert.throws(
+      () => {
+        authSchemes.useDefaults();
+      },
+      testMatch.error({ code: 'leyyo.security.auth.no-scheme' }),
     );
   });
 });
