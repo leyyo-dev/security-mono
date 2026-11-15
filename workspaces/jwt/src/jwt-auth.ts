@@ -20,7 +20,9 @@ import {
   type JWTVerifyGetKey,
 } from 'jose';
 import { JwtAuthConfig } from './config/jwt-auth.config.ts';
-import { TokenExpiredError, TokenInvalidError, TokenRevokedError } from './errors.ts';
+import { TokenExpiredError } from './errors/token-expired.error.ts';
+import { TokenInvalidError } from './errors/token-invalid.error.ts';
+import { TokenRevokedError } from './errors/token-revoked.error.ts';
 import { RemoteKeySet } from './remote-key-set.ts';
 
 /** The shortest HS256 secret accepted (RFC 7518 3.2: a key at least as long as the hash). */

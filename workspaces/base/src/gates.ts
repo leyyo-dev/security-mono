@@ -2,8 +2,6 @@ import {
   builtin,
   defineCheck,
   DeveloperError,
-  ErrorDef,
-  ForbiddenError,
   lifecycleExtensions,
   registry,
   testResets,
@@ -13,6 +11,7 @@ import {
 import { securityMiddleware } from './stereotypes.ts';
 import type { PermissionScope } from './permission-evaluation.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
+import { GateClosedError } from './errors/gate-closed.error.ts';
 
 /**
  * What a gate is asked about: the call (`scope`) and, when an evaluator asks for a grant, the
@@ -31,15 +30,6 @@ export interface GateQuestion {
  * loaded into the call before (an enricher, `@LoadPermissions`).
  */
 export type GateCheck = (question: GateQuestion) => boolean;
-
-/** A gate refused the call; params `{ gate }`. 403. */
-@ErrorDef({
-  message: 'The gate {{gate}} is closed',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.GateClosedError',
-})
-export class GateClosedError extends ForbiddenError {}
 
 /** The named gates of the process. */
 export interface Gates {

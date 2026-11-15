@@ -2,12 +2,10 @@ import {
   builtin,
   callScope,
   DeveloperError,
-  ErrorDef,
   GROUPS,
   Key,
   PERMISSIONS,
   ROLES,
-  ForbiddenError,
   registry,
   type AccessCaller,
   type AnyClass,
@@ -18,6 +16,7 @@ import { facetResolution, facetsOf } from './facet-resolution.ts';
 import { permissionEvaluation, resourceOf, type PermissionScope } from './permission-evaluation.ts';
 import { accessRule } from './stereotypes.ts';
 import { FieldOperationItems, type FieldOperation } from './field-operation.ts';
+import { FieldAccessDeniedError } from './errors/field-access-denied.error.ts';
 
 /**
  * Field-level rules: who may see a field, and who may set, update or clear it. Policies decide
@@ -45,15 +44,6 @@ export interface FieldAccessRule {
   readonly role?: readonly string[];
   readonly group?: readonly string[];
 }
-
-/** The caller may not write some fields of the input; only the field names are given. */
-@ErrorDef({
-  message: 'Not allowed to change {{fields}}',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.FieldAccessDeniedError',
-})
-export class FieldAccessDeniedError extends ForbiddenError {}
 
 function ruleDef(name: string): DecoratorDef<FieldAccessRule> {
   return builtin(`leyyo.security.${name}`, () =>

@@ -20,6 +20,7 @@ import {
   queryFilters,
   Repo,
   repositories,
+  type QueryUse,
 } from '@leyyo/entity';
 import { MemoryEntityStore } from '@leyyo/entity/testing';
 import {
@@ -70,6 +71,15 @@ class NoteApi {
   @AuthorizeRecord('see')
   async one(): Promise<string> {
     return (await notes.find('n2'))?.['id'] === undefined ? 'hidden' : 'found';
+  }
+
+  @Get('/notes/:id/write')
+  @AuthorizeRecord('update')
+  async write(): Promise<string> {
+    // A write of `@leyyo/entity` asks with `write` (4.1.104); the installed one has no such use yet.
+    const use = 'write' as string as QueryUse;
+    const answer = await queryFilters.ask({ cls: Note, entity: 'security-entity-test.Note', use });
+    return answer === undefined ? 'open' : 'filtered';
   }
 
   @Get('/all')
@@ -157,5 +167,11 @@ describe('[1.2] list indexes of the record ACL', () => {
     const text = entitySchema.format(entitySchema.plan());
     expect(text).toMatch(/ix_notes_acl_allow_tokens +list \(acl\.allowTokens\)/);
     expect(text).toMatch(/ix_notes_auth_lineage +list \(_auth\.lineage\)/);
+  });
+});
+
+describe('[1.3] record rules on writes', () => {
+  it('[1.3.1] a write of @AuthorizeRecord is filtered with its action', async () => {
+    expect(await run('write', 'u1')).toMatchObject({ ok: true, body: 'filtered' });
   });
 });

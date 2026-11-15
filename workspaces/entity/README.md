@@ -69,6 +69,17 @@ class VoucherApi {
 - `@AuthorizeQuery(action)`: `list` and `report` of the call add the conditions to their query.
 - `@AuthorizeRecord(action)`: `find`, `get`, `getMany`, `findBy`, `getBy` and `exists` of the call
   find only the records that match them.
+- `@AuthorizeRecord(action)` on a write route (`@AuthorizeRecord('update')` on `PATCH`, `'delete'`
+  on `DELETE`, `'create'` on `POST`): `update`, `replace`, `upsert`, `setInternal`, `trash`,
+  `recover` and `remove` of the call find only those records (another one is
+  `RecordNotFoundError`, 404, like a missing one), and `insert` and `update` refuse a record that
+  would not match as it is stored (`RecordOutOfReachError`, 403): outside the caller's boundaries
+  or classifications. Needs `@leyyo/entity` with the `write` use of its query filter (4.1.104 and
+  later). Jobs and events without a token are not filtered.
+- The fields of the record markers (`@Owner`, `@Parent`, `@Classification`, `@Boundary`) are
+  guarded by `@leyyo/entity` itself: a caller changes them only with the permission `set-marker`
+  (`glo:` or the entity's FQN); an insert takes the caller as its owner when it gives none, and a
+  `@Parent` must be a record the caller may see.
 - Only record classes with record markers (`@Owner`, `@Parent`, `@Classification`, `@Boundary`,
   `@Contains`) are filtered; what records show of their targets (views, pairs, portions) is not.
 - `install()` also gives `entitySchema` of `@leyyo/entity` the four token lists of the record ACL

@@ -30,11 +30,16 @@ import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 import { isAcceptedMachine } from './token-checks.ts';
 import { claimTexts } from './claim-texts.ts';
 
+// MQTT messages come from devices and other outside callers: their handlers run in an `mqtt`
+// context (leyyo/mqtt-mono). Newer @leyyo/core lists it among its built-in contexts; adding it again
+// changes nothing, and an older core needs it before the middleware below names it.
+registry.defineContext('mqtt');
+
 /**
  * Contexts with a caller: incoming work that can carry credentials.
  * @internal
  */
-export const SECURED_CONTEXTS = ['http', 'graphql', 'ws', 'grpc', 'event'];
+export const SECURED_CONTEXTS = ['http', 'graphql', 'ws', 'grpc', 'mqtt', 'event'];
 
 const UNAUTHENTICATED: CheckFailure = UnauthorizedError;
 /** @internal */

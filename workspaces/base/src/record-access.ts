@@ -363,7 +363,9 @@ export const AuthorizeQuery = authorizeQueryDef.factory((action: string) =>
 const authorizeRecordDef = authorizeDef('AuthorizeRecord', RECORD_ACTION);
 /**
  * Reads of one record in the call (by id or key) find only a record the caller may act on with
- * the action; another one is not found (404), so a hidden record looks like a missing one.
+ * the action; another one is not found (404), so a hidden record looks like a missing one. Writes
+ * of the call do the same with the record they change, and store no record outside the caller's
+ * reach (`@leyyo/security-entity` applies it to `@leyyo/entity`).
  */
 export const AuthorizeRecord = authorizeRecordDef.factory((action: string) =>
   authorizeRecordDef.decorate(action),

@@ -5,8 +5,6 @@ import {
   defineCheck,
   DeveloperError,
   lifecycleExtensions,
-  ErrorDef,
-  ForbiddenError,
   registry,
   type HandlerContext,
 } from '@leyyo/core';
@@ -15,6 +13,16 @@ import { SecurityConfig } from './config/security.config.ts';
 import { Authenticate, FORBIDDEN, SECURED_CONTEXTS } from './security.ts';
 import { AllowM2m, isMachineCall, noBindingVerifier, tokenChecks } from './token-checks.ts';
 import { claimTexts } from './claim-texts.ts';
+import { AudienceNotAllowedError } from './errors/audience-not-allowed.error.ts';
+import { ClientNotAllowedError } from './errors/client-not-allowed.error.ts';
+import { MachineTokenDeniedError } from './errors/machine-token-denied.error.ts';
+import { UserTokenDeniedError } from './errors/user-token-denied.error.ts';
+import { DelegationDeniedError } from './errors/delegation-denied.error.ts';
+import { AuthLevelTooLowError } from './errors/auth-level-too-low.error.ts';
+import { AuthMethodRequiredError } from './errors/auth-method-required.error.ts';
+import { AuthTooOldError } from './errors/auth-too-old.error.ts';
+import { TokenNotBoundError } from './errors/token-not-bound.error.ts';
+import { AuthorizationDetailsRequiredError } from './errors/authorization-details-required.error.ts';
 
 /** The families of the token checks, for `@SkipTokenCheck`. */
 export type TokenCheckFamily =
@@ -27,87 +35,6 @@ export type TokenCheckFamily =
   | 'auth-time'
   | 'bound'
   | 'authorization-details';
-
-/** The token was not made for this service. */
-@ErrorDef({
-  message: 'The token is not meant for this service',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.AudienceNotAllowedError',
-})
-export class AudienceNotAllowedError extends ForbiddenError {}
-/** The client the token was issued to is not one this route accepts. */
-@ErrorDef({
-  message: 'This client is not allowed',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.ClientNotAllowedError',
-})
-export class ClientNotAllowedError extends ForbiddenError {}
-/** A machine token (no user) where the route needs a user. */
-@ErrorDef({
-  message: 'A signed-in user is needed',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.MachineTokenDeniedError',
-})
-export class MachineTokenDeniedError extends ForbiddenError {}
-/** A user's token where the route takes only machine tokens (a service calling it). */
-@ErrorDef({
-  message: 'Only a service may call this',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.UserTokenDeniedError',
-})
-export class UserTokenDeniedError extends ForbiddenError {}
-/** The token was got on behalf of someone (`act`) where the route refuses it. */
-@ErrorDef({
-  message: 'Acting on behalf of another is not allowed',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.DelegationDeniedError',
-})
-export class DelegationDeniedError extends ForbiddenError {}
-/** The authentication level (`acr`) is lower than the route needs. */
-@ErrorDef({
-  message: 'A stronger sign-in is needed',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.AuthLevelTooLowError',
-})
-export class AuthLevelTooLowError extends ForbiddenError {}
-/** None of the sign-in methods (`amr`) the route needs. */
-@ErrorDef({
-  message: 'Sign in with one of {{methods}}',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.AuthMethodRequiredError',
-})
-export class AuthMethodRequiredError extends ForbiddenError {}
-/** The sign-in (`auth_time`) is older than the route allows. */
-@ErrorDef({
-  message: 'Sign in again',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.AuthTooOldError',
-})
-export class AuthTooOldError extends ForbiddenError {}
-/** The token is not bound to a key of the client (`cnf`). */
-@ErrorDef({
-  message: "A token bound to the client's key is needed",
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.TokenNotBoundError',
-})
-export class TokenNotBoundError extends ForbiddenError {}
-/** The token has no authorization details (`authorization_details`) of the type the route needs. */
-@ErrorDef({
-  message: 'Authorization details of type {{type}} are needed',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.AuthorizationDetailsRequiredError',
-})
-export class AuthorizationDetailsRequiredError extends ForbiddenError {}
 
 const skipDef = builtin('leyyo.security.SkipTokenCheck', () =>
   registry.define<readonly TokenCheckFamily[]>({

@@ -3,7 +3,8 @@ import { builtin, DeveloperError, registry, type AnyClass } from '@leyyo/core';
 /**
  * What the markers of a record class say: which field holds the owner, the parent record, the
  * classification and each boundary, and which records it may contain. Metadata only: the meaning
- * (record checks, list filters) comes from the provider a product registers.
+ * (record checks, list filters) comes from the provider a product registers, and the store guards
+ * the marked fields on a caller's writes (`@leyyo/entity`: the permission `set-marker`).
  */
 export interface RecordMarkers {
   /** The field of the owner (`@Owner`), the user who is never denied. */

@@ -200,14 +200,21 @@ business object of a model; a fact of the record, never an actor) on fields, and
 `@Contains(Task)` (or `@Contains(() => Task)`) on a class that may be the parent of other
 records. `recordMarking.of(Project)` gives the fields by marker, with those of parent classes; a
 marker on two fields (or a boundary model twice) is a `DeveloperError`
-(`leyyo.security.record.marker-twice`).
+(`leyyo.security.record.marker-twice`). The markers are facts the record rules trust, so the store guards them
+on the writes of a caller (`@leyyo/entity`): changing one needs the permission `set-marker`
+(`glo:` or the entity's FQN), an insert takes the caller as its owner when it gives none (another
+owner needs `set-marker`), and a parent must be a record the caller may see.
 
 ## Record rules
 
 `@AuthorizeQuery('see')` on an endpoint: its lists and reports read only the records the caller may
 act on with the action, filtered in the query so `limit`, `offset` and `total` stay right.
 `@AuthorizeRecord('update')`: its reads of one record find only such a record (a hidden one is not
-found, 404). The package of the store applies them (`@leyyo/security-entity` for `@leyyo/entity`).
+found, 404), and so do its writes: a hidden record is not updated, replaced, trashed, recovered or
+removed (404), and a record is not stored where the caller could not see it (an insert or an
+update outside its boundaries or classifications, 403). The package of the store applies them
+(`@leyyo/security-entity` for `@leyyo/entity`); a call without the decorator (a job, an event
+without a token) is not filtered.
 
 `recordAccess.conditions(action, cls)` builds the conditions from the markers of the class and the
 caller that the product gives with `recordAccess.useSubject(({ action, cls, markers }) => ...)`

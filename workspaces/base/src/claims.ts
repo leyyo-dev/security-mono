@@ -3,31 +3,13 @@ import {
   builtin,
   defineCheck,
   DeveloperError,
-  ErrorDef,
-  ForbiddenError,
   registry,
   type HandlerContext,
 } from '@leyyo/core';
 import { securityMiddleware } from './stereotypes.ts';
 import { Authenticate, FORBIDDEN, SECURED_CONTEXTS } from './security.ts';
-
-/** A claim the call needs is missing or has none of the accepted values. */
-@ErrorDef({
-  message: 'The claim {{claim}} is not accepted',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.ClaimRequiredError',
-})
-export class ClaimRequiredError extends ForbiddenError {}
-
-/** A claim has a value the call refuses. */
-@ErrorDef({
-  message: 'The claim {{claim}} is refused',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.ClaimDeniedError',
-})
-export class ClaimDeniedError extends ForbiddenError {}
+import { ClaimRequiredError } from './errors/claim-required.error.ts';
+import { ClaimDeniedError } from './errors/claim-denied.error.ts';
 
 /** A claim and the values a rule names; `values` is empty for `@RequireClaim`. */
 interface ClaimRule {
@@ -49,12 +31,12 @@ function noName(decorator: string): DeveloperError {
   });
 }
 
-function checkRule(decorator: string, needsValues: boolean) {
+function checkRule(decorator: string, isValueRequired: boolean) {
   return (rule: ClaimRule): void => {
     if (rule.name.trim() === '') {
       throw noName(decorator);
     }
-    if (needsValues && rule.values.length === 0) {
+    if (isValueRequired && rule.values.length === 0) {
       throw new DeveloperError(
         'leyyo.security.claim.no-values',
         `@${decorator} needs at least one value`,

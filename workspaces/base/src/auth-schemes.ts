@@ -1,14 +1,12 @@
 import {
   AUTH_SCHEME,
-  BadRequestError,
-  UnauthorizedError,
   DeveloperError,
-  ErrorDef,
   lifecycleExtensions,
   registry,
   testResets,
   type HandlerContext,
 } from '@leyyo/core';
+import { MultipleCredentialsError } from './errors/multiple-credentials.error.ts';
 
 /** One way a caller proves who it is: a JWT, a user and a password, an API key, ... */
 export interface AuthScheme {
@@ -23,26 +21,6 @@ export interface AuthScheme {
    */
   verify(credential: string, ctx: HandlerContext): void | Promise<void>;
 }
-
-/** The call carries credentials of more than one scheme. 400. */
-@ErrorDef({
-  message: 'Send the credentials of one scheme only',
-  status: 400,
-  group: 'security',
-  fqn: 'leyyo.security.MultipleCredentialsError',
-})
-export class MultipleCredentialsError extends BadRequestError {}
-
-/**
- * A credential of a scheme (a user and a password, an API key) is malformed or wrong; never
- * says which part. 401.
- */
-@ErrorDef({
-  message: 'The credentials are not valid',
-  group: 'security',
-  fqn: 'leyyo.security.CredentialsInvalidError',
-})
-export class CredentialsInvalidError extends UnauthorizedError {}
 
 /** The schemes `@Authenticate` chooses from. */
 export interface AuthSchemes {

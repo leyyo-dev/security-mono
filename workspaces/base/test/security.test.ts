@@ -203,3 +203,11 @@ describe('[2.1] security chain', () => {
     });
   });
 });
+
+describe('[2.2] contexts', () => {
+  it('[2.2.1] the security middleware takes part in MQTT calls, which carry an outside caller', () => {
+    expect((registry.get(Authenticate) as { contexts?: readonly string[] }).contexts).toContain(
+      'mqtt',
+    );
+  });
+});

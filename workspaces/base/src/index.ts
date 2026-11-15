@@ -22,13 +22,13 @@ export {
   LoadSubject,
   Policy,
   policy,
-  PolicyDeniedError,
   PolicyEngine,
   SUBJECT,
   type AuthorizeOptions,
   type PolicySubject,
   type PolicyView,
 } from './policy.ts';
+export { PolicyDeniedError } from './errors/policy-denied.error.ts';
 export { claimTexts } from './claim-texts.ts';
 export { FieldOperationItems, type FieldOperation } from './field-operation.ts';
 export {
@@ -41,20 +41,14 @@ export {
   DenyUpdate,
   DenyView,
   fieldAccess,
-  FieldAccessDeniedError,
   FieldAccessEngine,
   type FieldAccessRule,
 } from './field-access.ts';
+export { FieldAccessDeniedError } from './errors/field-access-denied.error.ts';
 export { securityHooks, type SecurityHooks } from './hooks.ts';
-export {
-  AllowClaim,
-  CheckClaim,
-  ClaimDeniedError,
-  ClaimRequiredError,
-  DenyClaim,
-  RequireClaim,
-  SkipClaim,
-} from './claims.ts';
+export { AllowClaim, CheckClaim, DenyClaim, RequireClaim, SkipClaim } from './claims.ts';
+export { ClaimDeniedError } from './errors/claim-denied.error.ts';
+export { ClaimRequiredError } from './errors/claim-required.error.ts';
 export {
   Facet,
   facetResolution,
@@ -74,16 +68,8 @@ export { AllowM2m, tokenChecks, type TokenChecks } from './token-checks.ts';
 export {
   AllowClient,
   AllowOwnAudience,
-  AudienceNotAllowedError,
-  AuthLevelTooLowError,
-  AuthMethodRequiredError,
-  AuthorizationDetailsRequiredError,
-  AuthTooOldError,
-  ClientNotAllowedError,
-  DelegationDeniedError,
   DenyDelegation,
   DenyM2m,
-  MachineTokenDeniedError,
   MaxAuthAge,
   RequireAcr,
   RequireAmr,
@@ -91,26 +77,30 @@ export {
   RequireBoundToken,
   RequireM2m,
   SkipTokenCheck,
-  TokenNotBoundError,
-  UserTokenDeniedError,
   type TokenCheckFamily,
 } from './token-rules.ts';
-export {
-  authSchemes,
-  CredentialsInvalidError,
-  MultipleCredentialsError,
-  type AuthScheme,
-  type AuthSchemes,
-} from './auth-schemes.ts';
+export { AudienceNotAllowedError } from './errors/audience-not-allowed.error.ts';
+export { AuthLevelTooLowError } from './errors/auth-level-too-low.error.ts';
+export { AuthMethodRequiredError } from './errors/auth-method-required.error.ts';
+export { AuthorizationDetailsRequiredError } from './errors/authorization-details-required.error.ts';
+export { AuthTooOldError } from './errors/auth-too-old.error.ts';
+export { ClientNotAllowedError } from './errors/client-not-allowed.error.ts';
+export { DelegationDeniedError } from './errors/delegation-denied.error.ts';
+export { MachineTokenDeniedError } from './errors/machine-token-denied.error.ts';
+export { TokenNotBoundError } from './errors/token-not-bound.error.ts';
+export { UserTokenDeniedError } from './errors/user-token-denied.error.ts';
+export { authSchemes, type AuthScheme, type AuthSchemes } from './auth-schemes.ts';
+export { CredentialsInvalidError } from './errors/credentials-invalid.error.ts';
+export { MultipleCredentialsError } from './errors/multiple-credentials.error.ts';
 export {
   Gate,
-  GateClosedError,
   GateHandler,
   gates,
   type GateCheck,
   type GateQuestion,
   type Gates,
 } from './gates.ts';
+export { GateClosedError } from './errors/gate-closed.error.ts';
 export {
   Boundary,
   Classification,

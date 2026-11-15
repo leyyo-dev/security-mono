@@ -5,8 +5,6 @@ import {
   defineCheck,
   defineInterceptor,
   DeveloperError,
-  ErrorDef,
-  ForbiddenError,
   logger,
   nameOf,
   registry,
@@ -19,6 +17,7 @@ import {
 } from '@leyyo/core';
 import { securityMiddleware } from './stereotypes.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
+import { PolicyDeniedError } from './errors/policy-denied.error.ts';
 
 /**
  * Record-level authorization. The security checks answer "may the caller call this endpoint";
@@ -72,15 +71,6 @@ export interface PolicyView<R> {
   /** The records the subject may do the action on, in their order. */
   filter<T extends R>(action: string, records: readonly T[], subject?: PolicySubject): Promise<T[]>;
 }
-
-/** The caller may not do the action on the record. */
-@ErrorDef({
-  message: 'Not allowed to {{action}}',
-  status: 403,
-  group: 'security',
-  fqn: 'leyyo.security.PolicyDeniedError',
-})
-export class PolicyDeniedError extends ForbiddenError {}
 
 const policyDef = builtin('leyyo.security.Policy', () =>
   registry.define<AnyClass>({
@@ -176,7 +166,7 @@ const log = () => logger.named('leyyo.security.Policy');
 
 /** The outcome of the rules of a policy for one action. */
 interface Decision {
-  readonly allowed: boolean;
+  readonly isAllowed: boolean;
   /** The rule method that decided; none when no rule matched. */
   readonly rule: string | undefined;
 }
@@ -272,10 +262,10 @@ export class PolicyEngine implements PolicyView<object> {
     log().debug('policy decision', () => ({
       action,
       policy: nameOf(policyClass),
-      allowed: decision.allowed,
+      allowed: decision.isAllowed,
       ...(decision.rule === undefined ? {} : { rule: decision.rule }),
     }));
-    return decision.allowed;
+    return decision.isAllowed;
   }
 
   private async _authorize(
@@ -336,15 +326,15 @@ export class PolicyEngine implements PolicyView<object> {
         );
     for (const rule of new Set(rules(denyDef))) {
       if (await this._run(policyClass, instance, rule, record, subject)) {
-        return { allowed: false, rule };
+        return { isAllowed: false, rule };
       }
     }
     for (const rule of new Set(rules(allowDef))) {
       if (await this._run(policyClass, instance, rule, record, subject)) {
-        return { allowed: true, rule };
+        return { isAllowed: true, rule };
       }
     }
-    return { allowed: false, rule: undefined };
+    return { isAllowed: false, rule: undefined };
   }
 
   private async _run(
