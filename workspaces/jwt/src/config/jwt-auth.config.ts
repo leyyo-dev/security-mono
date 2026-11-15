@@ -12,7 +12,10 @@ export class JwtAuthConfig {
    * token in a URL ends up in access logs, proxy logs, browser history and `Referer` headers.
    */
   @Field('text') header = 'Authorization';
-  /** The scheme of the header. */
+  /**
+   * The scheme of the header.
+   * @see RFC 6750
+   */
   @Field('text') scheme = 'Bearer';
   /** URL of the JSON Web Key Set of the identity provider; wins over `secret`. */
   @Field('string') jwksUrl = '';
@@ -38,6 +41,7 @@ export class JwtAuthConfig {
   /**
    * Accepted token types (the `typ` header, `application/` optional, any case), so an ID token or
    * another JWT of the identity provider is never taken for an access token (RFC 9068); empty: any.
+   * @see RFC 9068
    */
   @Field('List<text>') types: string[] = ['at+jwt'];
   /** Clock difference allowed for `exp`, `nbf` and `iat`. */

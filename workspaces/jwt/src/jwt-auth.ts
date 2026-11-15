@@ -25,7 +25,10 @@ import { TokenInvalidError } from './errors/token-invalid.error.ts';
 import { TokenRevokedError } from './errors/token-revoked.error.ts';
 import { RemoteKeySet } from './remote-key-set.ts';
 
-/** The shortest HS256 secret accepted (RFC 7518 3.2: a key at least as long as the hash). */
+/**
+ * The shortest HS256 secret accepted (RFC 7518 3.2: a key at least as long as the hash).
+ * @see RFC 7518 3.2
+ */
 const MIN_SECRET_BYTES = 32;
 
 /** Asks whether a verified token was revoked; every method is optional. */
@@ -62,6 +65,8 @@ export interface JwtAuth {
    * @throws {ConfigValueError} without an issuer (`SECURITY_JWT_ISSUERS`) or an audience
    * (`SECURITY_JWT_AUDIENCES`) outside a local run (`IS_LOCAL`), or for a secret
    * (`SECURITY_JWT_SECRET`) shorter than 32 bytes.
+   * @see RFC 7515
+   * @see RFC 7517
    */
   verify(token: string): Promise<JWTPayload>;
   /**
@@ -72,7 +77,10 @@ export interface JwtAuth {
   useRevocation(revocation: TokenRevocation): void;
   /** Drops the revocation. Only for tests. */
   $testReset(): void;
-  /** The token of an authorization header value (`Bearer <token>`), or `undefined`. */
+  /**
+   * The token of an authorization header value (`Bearer <token>`), or `undefined`.
+   * @see RFC 6750
+   */
   tokenOf(header: string | undefined): string | undefined;
 }
 
@@ -223,7 +231,10 @@ class JwtAuthImpl implements JwtAuth {
     }
   }
 
-  /** The `sub` of an `act` claim (RFC 8693): the party acting for the user; the outermost one. */
+  /**
+   * The `sub` of an `act` claim (RFC 8693): the party acting for the user; the outermost one.
+   * @see RFC 8693
+   */
   private _actorOf(act: unknown): string | undefined {
     if (typeof act !== 'object' || act === null || Array.isArray(act)) {
       return undefined;

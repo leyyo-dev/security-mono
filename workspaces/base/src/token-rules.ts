@@ -124,7 +124,11 @@ const allowClientDef = tokenCheck<readonly string[]>(
     }
   },
 );
-/** The client of the token (`azp`, else `client_id`) is one of these; 403 otherwise. */
+/**
+ * The client of the token (`azp`, else `client_id`) is one of these; 403 otherwise.
+ * @see OpenID Connect Core
+ * @see RFC 9068
+ */
 export const AllowClient = allowClientDef.factory((...clients: string[]) =>
   allowClientDef.decorate(clients),
 );
@@ -155,7 +159,10 @@ const denyDelegationDef = tokenCheck<undefined>('DenyDelegation', 'delegation', 
     throw new DelegationDeniedError();
   }
 });
-/** A token got on behalf of someone (`act`, RFC 8693) is refused. 403 otherwise. */
+/**
+ * A token got on behalf of someone (`act`, RFC 8693) is refused. 403 otherwise.
+ * @see RFC 8693
+ */
 export const DenyDelegation = denyDelegationDef.factory(() =>
   denyDelegationDef.decorate(undefined),
 );
@@ -209,6 +216,7 @@ const requireAcrDef = tokenCheck<string>(
  * The sign-in level (`acr`) is at least `level` in `SECURITY_ACR_LEVELS`; 403 otherwise. A level
  * the list does not have is a `DeveloperError` (`leyyo.security.token.unknown-acr`): when the
  * decorator runs if the config is loaded, else at start, else on the call (500); never a pass.
+ * @see OpenID Connect Core
  */
 export const RequireAcr = requireAcrDef.factory((level: string) => requireAcrDef.decorate(level));
 
@@ -230,7 +238,10 @@ const requireAmrDef = tokenCheck<readonly string[]>(
     }
   },
 );
-/** One of the sign-in methods (`amr`, RFC 8176: `mfa`, `hwk`, `otp`, ...) was used; 403 otherwise. */
+/**
+ * One of the sign-in methods (`amr`, RFC 8176: `mfa`, `hwk`, `otp`, ...) was used; 403 otherwise.
+ * @see RFC 8176
+ */
 export const RequireAmr = requireAmrDef.factory((...methods: string[]) =>
   requireAmrDef.decorate(methods),
 );
@@ -257,7 +268,10 @@ const maxAuthAgeDef = tokenCheck<number>(
     }
   },
 );
-/** The sign-in (`auth_time`) is at most `seconds` old (RFC 9470 step-up); 403 otherwise. */
+/**
+ * The sign-in (`auth_time`) is at most `seconds` old (RFC 9470 step-up); 403 otherwise.
+ * @see RFC 9470
+ */
 export const MaxAuthAge = maxAuthAgeDef.factory((seconds: number) =>
   maxAuthAgeDef.decorate(seconds),
 );
@@ -278,6 +292,7 @@ const requireBoundDef = tokenCheck<undefined>('RequireBoundToken', 'bound', (ctx
  * 8705), and its proof holds (`tokenChecks.useBindingVerifier`); 403 otherwise. The verifier is
  * required: without one the route fails at start, and a call that still reaches the check fails
  * with a `DeveloperError` (`leyyo.security.token.no-binding-verifier`), never a pass.
+ * @see RFC 9449
  */
 export const RequireBoundToken = requireBoundDef.factory(() => requireBoundDef.decorate(undefined));
 
@@ -308,7 +323,10 @@ const requireDetailsDef = tokenCheck<string>(
     }
   },
 );
-/** The token has `authorization_details` (RFC 9396) of this type; 403 otherwise. */
+/**
+ * The token has `authorization_details` (RFC 9396) of this type; 403 otherwise.
+ * @see RFC 9396
+ */
 export const RequireAuthorizationDetails = requireDetailsDef.factory((type: string) =>
   requireDetailsDef.decorate(type),
 );
