@@ -102,6 +102,20 @@ and only one fetch runs at a time. Past the stale period, or with no set fetched
 fails with 503. Permissions come from IAM through
 `@LoadPermissions`, never from the token.
 
+## Only from the header
+
+The token is read only from the header of the request (`SECURITY_JWT_HEADER`), never from the
+query: a token in a URL ends up in access logs, proxy logs, browser history and `Referer`
+headers. `@leyyo/caller` never takes a credential header from its query stand-in
+(`?--authorization=`), and this package does not read the query at all, also for another header
+name; no setting turns it on.
+
+A WebSocket client (a browser cannot set headers on the upgrade) authenticates with its first
+message after the upgrade, never with a token in the URL: `{ type: 'auth', data: { authorization:
+'Bearer ...' } }` of `@leyyo/websocket` sets the header for the next messages of the connection,
+and each message with `@Authenticate` verifies it. Leave `@Authenticate` off `@OnConnect` for
+such clients: the upgrade carries no token, so it would refuse the connection.
+
 ## Settings
 
 Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for HS256,
@@ -113,24 +127,23 @@ another issuer), so outside a local run (`IS_LOCAL=true`) the first verification
 checked when a token is verified, since settings in code (`jwtAuth.settings.configure`) may come
 after the config is loaded.
 
-| Key                                    | Default         | What                                                                                                                     |
-| -------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `SECURITY_JWT`                         | on              | `off` refuses every call that needs authentication                                                                       |
-| `SECURITY_JWT_HEADER`                  | `Authorization` | the header read                                                                                                          |
-| `SECURITY_JWT_SCHEME`                  | `Bearer`        | its scheme                                                                                                               |
-| `SECURITY_JWT_QUERY`                   | `false`         | also takes the header from the query (`?--authorization=`), for WebSocket upgrades; tokens in URLs end up in access logs |
-| `SECURITY_JWT_JWKS_URL`                | empty           | the key set of the identity provider; kept and refreshed (see above)                                                     |
-| `SECURITY_JWT_JWKS_TIMEOUT_MS`         | `5000`          | time limit of fetching it                                                                                                |
-| `SECURITY_JWT_JWKS_CACHE_MAX_AGE_MS`   | `600000`        | how long a fetched key set is used before it is fetched again                                                            |
-| `SECURITY_JWT_JWKS_STALE_MAX_AGE_MS`   | `3600000`       | how long after that the last good key set is used while fetching it fails                                                |
-| `SECURITY_JWT_SECRET`                  | empty           | shared secret of HS256 tokens, at least 32 bytes; a secret, masked and removed from the environment                      |
-| `SECURITY_JWT_ISSUERS`                 | empty           | accepted `iss`; required, empty (any) only on a local run (`IS_LOCAL`)                                                   |
-| `SECURITY_JWT_AUDIENCES`               | empty           | accepted `aud`; required, empty (any) only on a local run (`IS_LOCAL`)                                                   |
-| `SECURITY_JWT_ALLOWED_CLIENTS`         | empty           | accepted `azp` / `client_id`; empty: any                                                                                 |
-| `SECURITY_JWT_ALGORITHMS`              | empty           | accepted algorithms (`RS256;ES256`)                                                                                      |
-| `SECURITY_JWT_TYPES`                   | `at+jwt`        | accepted `typ` (RFC 9068), `application/` optional; empty: any                                                           |
-| `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp`, `nbf` and `iat`                                                                      |
-| `SECURITY_JWT_GROUPS_CLAIM`            | empty           | the claim of the user groups; empty: groups come with the permissions (`@LoadPermissions`)                               |
+| Key                                    | Default         | What                                                                                                |
+| -------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
+| `SECURITY_JWT`                         | on              | `off` refuses every call that needs authentication                                                  |
+| `SECURITY_JWT_HEADER`                  | `Authorization` | the header read                                                                                     |
+| `SECURITY_JWT_SCHEME`                  | `Bearer`        | its scheme                                                                                          |
+| `SECURITY_JWT_JWKS_URL`                | empty           | the key set of the identity provider; kept and refreshed (see above)                                |
+| `SECURITY_JWT_JWKS_TIMEOUT_MS`         | `5000`          | time limit of fetching it                                                                           |
+| `SECURITY_JWT_JWKS_CACHE_MAX_AGE_MS`   | `600000`        | how long a fetched key set is used before it is fetched again                                       |
+| `SECURITY_JWT_JWKS_STALE_MAX_AGE_MS`   | `3600000`       | how long after that the last good key set is used while fetching it fails                           |
+| `SECURITY_JWT_SECRET`                  | empty           | shared secret of HS256 tokens, at least 32 bytes; a secret, masked and removed from the environment |
+| `SECURITY_JWT_ISSUERS`                 | empty           | accepted `iss`; required, empty (any) only on a local run (`IS_LOCAL`)                              |
+| `SECURITY_JWT_AUDIENCES`               | empty           | accepted `aud`; required, empty (any) only on a local run (`IS_LOCAL`)                              |
+| `SECURITY_JWT_ALLOWED_CLIENTS`         | empty           | accepted `azp` / `client_id`; empty: any                                                            |
+| `SECURITY_JWT_ALGORITHMS`              | empty           | accepted algorithms (`RS256;ES256`)                                                                 |
+| `SECURITY_JWT_TYPES`                   | `at+jwt`        | accepted `typ` (RFC 9068), `application/` optional; empty: any                                      |
+| `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp`, `nbf` and `iat`                                                 |
+| `SECURITY_JWT_GROUPS_CLAIM`            | empty           | the claim of the user groups; empty: groups come with the permissions (`@LoadPermissions`)          |
 
 In code: `jwtAuth.settings.configure({ issuers: ['https://id.leyyo.net'] })`; code wins over the
 environment. `jwtAuth.verify(token)` verifies a token outside a call too.

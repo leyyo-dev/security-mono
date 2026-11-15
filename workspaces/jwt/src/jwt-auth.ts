@@ -11,7 +11,7 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { authSchemes, claimTexts } from '@leyyo/security';
-import { caller, callerHeaders, CallerSettings } from '@leyyo/caller';
+import { caller, CallerSettings } from '@leyyo/caller';
 import {
   errors,
   jwtVerify,
@@ -165,10 +165,8 @@ class JwtAuthImpl implements JwtAuth {
     if (settings === undefined || request === undefined) {
       return undefined;
     }
-    const header = settings.query
-      ? callerHeaders.read(ctx, settings.header)
-      : request.headers[settings.header.toLowerCase()];
-    return this.tokenOf(header);
+    // Only the headers: a token in the query (`?--authorization=`) ends up in access logs.
+    return this.tokenOf(request.headers[settings.header.toLowerCase()]);
   }
 
   private async _authenticate(token: string, ctx: HandlerContext): Promise<void> {

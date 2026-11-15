@@ -7,15 +7,13 @@ import { Config, Field, Secret } from '@leyyo/core';
  */
 @Config('leyyo.security.JwtAuthConfig', { prefix: 'SECURITY_JWT', switchable: true })
 export class JwtAuthConfig {
-  /** The header read, `<scheme> <token>`. */
+  /**
+   * The header read, `<scheme> <token>`; only from the request's headers, never from the query: a
+   * token in a URL ends up in access logs, proxy logs, browser history and `Referer` headers.
+   */
   @Field('text') header = 'Authorization';
   /** The scheme of the header. */
   @Field('text') scheme = 'Bearer';
-  /**
-   * Also takes the header from the query (`?--authorization=Bearer ...`), for WebSocket
-   * upgrades. Off by default: tokens in URLs end up in access logs.
-   */
-  @Field('boolean') query = false;
   /** URL of the JSON Web Key Set of the identity provider; wins over `secret`. */
   @Field('string') jwksUrl = '';
   /** Time limit of fetching the key set. */

@@ -229,12 +229,13 @@ describe('[1.4] @Authenticate', () => {
     assert.equal((await authenticate({ headers: { authorization: `Bearer ${token}` } })).ok, false);
   });
 
-  test('[1.4.3] takes the token from the query only when it is allowed', async () => {
+  test('[1.4.3] never takes the token from the query, only from the header', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
-    const query = { '--authorization': `Bearer ${await hs256({ sub: 'u1' })}` };
-    assert.equal((await authenticate({ query })).ok, false);
-    jwtAuth.settings.configure({ query: true });
-    assert.equal((await authenticate({ query })).ok, true);
+    const value = `Bearer ${await hs256({ sub: 'u1' })}`;
+    assert.equal((await authenticate({ query: { '--authorization': value } })).ok, false);
+    jwtAuth.settings.configure({ header: 'Api-Token' });
+    assert.equal((await authenticate({ query: { '--api-token': value } })).ok, false);
+    assert.equal((await authenticate({ headers: { 'api-token': value } })).ok, true);
   });
 
   test('[1.4.4] a token that cannot be accepted fails the call with its error', async () => {
@@ -275,15 +276,13 @@ describe('[1.4] @Authenticate', () => {
     ]);
   });
 
-  test('[1.4.8] a WebSocket message is authenticated from the upgrade request, header or query', async () => {
+  test('[1.4.8] a WebSocket message is authenticated from the upgrade header, never the query', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     const token = await hs256({ sub: 'u1' });
     const header = await authenticate({ headers: { authorization: `Bearer ${token}` } }, 'ws');
     testMatch.like(header, { ok: true, scheme: 'jwt', userId: 'u1' });
     const query = { '--authorization': `Bearer ${token}` };
     assert.equal((await authenticate({ query }, 'ws')).ok, false);
-    jwtAuth.settings.configure({ query: true });
-    assert.equal((await authenticate({ query }, 'ws')).ok, true);
   });
 
   test('[1.4.10] a gRPC call and a broker message are authenticated from their metadata and headers', async () => {
