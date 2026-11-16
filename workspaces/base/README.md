@@ -215,7 +215,7 @@ act on with the action, filtered in the query so `limit`, `offset` and `total` s
 found, 404), and so do its writes: a hidden record is not updated, replaced, trashed, recovered or
 removed (404), and a record is not stored where the caller could not see it (an insert or an
 update outside its boundaries or classifications, 403). The package of the store applies them
-(`@leyyo/security-entity` for `@leyyo/entity`); a call without the decorator (a job, an event
+(`@leyyo/security-entity` of leyyo/entity-mono for `@leyyo/entity`); a call without the decorator (a job, an event
 without a token) is not filtered.
 
 `recordAccess.conditions(action, cls)` builds the conditions from the markers of the class and the

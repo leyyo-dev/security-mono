@@ -12,6 +12,17 @@ a CI runs needs it.
 - Inside this repository packages resolve to their source through the `@leyyo/security-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
   Every Leyyo monorepo has its own condition, so packages of another one resolve to their `dist/`.
+- No package here depends on `@leyyo/entity`: `@leyyo/security-entity`, which applies the record
+  rules to its repositories, moved to leyyo/entity-mono on 2026-11-16 under the same name, since
+  `@leyyo/entity-http` uses `@leyyo/security` and the two repositories depended on each other.
+- `@leyyo/security-jwt` fetches the key set with `HttpClient` of `@leyyo/http` (a peer and dev
+  dependency, never `fetch`; decided by the user 2026-11-16, breaking). The application attaches
+  the `http-client` provider; without one the `DeveloperError` `leyyo.core.provider.missing` of
+  `HttpClient` passes through `RemoteKeySet` as it is (never counted as a failed fetch, never a
+  503). The client sends no token, correlation id or baggage (the identity provider is a third
+  party); a status of 400 or more (an `HttpError` of the client) and a 2xx or 3xx other than 200
+  are both `KeySetUnavailableError` with `reason: 'jwks-status'`. The tests attach `FetchProvider`
+  of `@leyyo/http-fetch` (a dev dependency).
 
 ## Code
 

@@ -25,8 +25,7 @@
     "workspaces/base",
     "workspaces/jwt",
     "workspaces/basic",
-    "workspaces/api-key",
-    "workspaces/entity"
+    "workspaces/api-key"
   ],
   "engines": {
     "node": ">=26"
@@ -51,7 +50,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@leyyo/build": "^2.0.0",
-    "@leyyo/http": "^2.0.0",
+    "@leyyo/http": "^2.0.5",
     "@leyyo/server": "^2.0.0",
     "@leyyo/test": "^2.0.0",
     "@types/node": "^26.6.5",

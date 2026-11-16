@@ -46,8 +46,27 @@ only gives `@Authenticate` its `jwt` scheme.
 ## Setup
 
 ```bash
-npm install @leyyo/core @leyyo/server @leyyo/caller @leyyo/security @leyyo/security-jwt
+npm install @leyyo/core @leyyo/server @leyyo/caller @leyyo/security @leyyo/security-jwt @leyyo/http
+# for SECURITY_JWT_JWKS_URL: one provider of the http-client area
+npm install @leyyo/http-fetch
 ```
+
+**Breaking (2026-11-16):** the key set of `SECURITY_JWT_JWKS_URL` is fetched with `HttpClient` of
+`@leyyo/http` (a peer dependency now), never with `fetch` itself (the leyyo `htp.2.2` rule). An
+application that verifies against a key set installs `@leyyo/http` and one provider package and
+attaches the provider once at startup:
+
+```ts
+import { FetchProvider } from '@leyyo/http-fetch'; // or -axios, -undici, -got, -ky, -superagent
+
+FetchProvider.create().attach();
+```
+
+Without one, a verification against the key set fails with the `DeveloperError`
+`leyyo.core.provider.missing` (its `fix` names the setup), never with a 503. The request sends no
+token, no correlation id and no baggage; `SECURITY_JWT_JWKS_TIMEOUT_MS` still limits it, and the
+cache, the stale period, the back-off and the 503 of `KeySetUnavailableError` stay as below. A
+service that verifies with a secret (HS256) still installs `@leyyo/http`, but attaches no provider.
 
 Once at startup, before handlers are compiled; nothing is set on import:
 

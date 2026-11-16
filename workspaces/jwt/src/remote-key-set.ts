@@ -1,4 +1,5 @@
-import { logger } from '@leyyo/core';
+import { DeveloperError, HttpError, logger } from '@leyyo/core';
+import { HttpClient } from '@leyyo/http';
 import { retryTool, type RetryOptions } from '@leyyo/util-retry';
 import {
   createLocalJWKSet,
@@ -10,6 +11,8 @@ import {
   type LocalJWKSet,
 } from 'jose';
 import { KeySetUnavailableError } from './errors/key-set-unavailable.error.ts';
+
+const DECODER = new TextDecoder();
 
 /** How a remote key set is kept. */
 export interface RemoteKeySetOptions {
@@ -42,20 +45,38 @@ const log = () => logger.named('leyyo.security.jwt.RemoteKeySet');
  * no key set, a network error, the time limit) is a `KeySetUnavailableError` (503) when no usable
  * set is kept; so is a token whose `kid` the kept set lacks while the set cannot be fetched again
  * (a new key of a rotation during an outage), never a 401 the client would sign in anew for.
+ * The set is fetched with `HttpClient` of `@leyyo/http`, through the `http-client` provider the
+ * application attached; without one a verification fails with the `DeveloperError`
+ * `leyyo.core.provider.missing` of `@leyyo/core`, never with a 503.
  */
 export class RemoteKeySet {
   private readonly _url: URL;
   private readonly _options: RemoteKeySetOptions;
+  private readonly _client: HttpClient;
   private _local: LocalJWKSet | undefined;
   private _fetchedAt = 0;
   private _failures = 0;
   private _retryAt = 0;
   private _pending: Promise<void> | undefined;
 
-  /** Keeps the key set of `url`. */
+  /**
+   * Keeps the key set of `url`.
+   * @throws {DeveloperError} the checks of `HttpClient`, e.g.
+   * `leyyo.http.client.credentials-in-base-url` for a URL with a user or a password.
+   */
   constructor(url: URL, options: RemoteKeySetOptions) {
     this._url = url;
     this._options = options;
+    // The query goes with every request; the address of the client has none.
+    this._client = new HttpClient({
+      name: 'jwks',
+      baseUrl: `${url.origin}${url.pathname}`,
+      timeoutMs: options.timeoutMs,
+      // The identity provider is a third party: no token, no correlation id, no baggage.
+      shouldSendToken: false,
+      shouldSendCorrelationId: false,
+      shouldPropagate: false,
+    });
   }
 
   /** The key for a token, as `jwtVerify` of jose asks for it. */
@@ -131,11 +152,7 @@ export class RemoteKeySet {
 
   private async _fetch(): Promise<void> {
     try {
-      const response = await fetch(this._url, {
-        headers: { accept: 'application/json' },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(this._options.timeoutMs),
-      });
+      const response = await this._client.get('', { query: this._query() });
       if (response.status !== 200) {
         throw new KeySetUnavailableError({
           reason: 'jwks-status',
@@ -144,16 +161,54 @@ export class RemoteKeySet {
         });
       }
       // No JSON is a SyntaxError, no key set a JWKSInvalid: both mean the set cannot be read.
-      this._local = createLocalJWKSet((await response.json()) as JSONWebKeySet);
+      this._local = createLocalJWKSet(this._jsonOf(response.body) as JSONWebKeySet);
     } catch (e) {
+      // No http-client provider, or a mistake in the setup: the developer's to fix, not a 503.
+      if (e instanceof DeveloperError) {
+        throw e;
+      }
       this._failures += 1;
       this._retryAt = Date.now() + retryTool.delayOf(BACKOFF, this._failures);
-      throw e instanceof KeySetUnavailableError
-        ? e
-        : KeySetUnavailableError.from(e, { reason: 'jwks-fetch', jwksUrl: this._url.href });
+      throw this._unavailable(e);
     }
     this._fetchedAt = Date.now();
     this._failures = 0;
     this._retryAt = 0;
+  }
+
+  /** The query of the URL; a name given more than once keeps every value. */
+  private _query(): Record<string, string[]> {
+    const query: Record<string, string[]> = {};
+    for (const [name, value] of this._url.searchParams) {
+      (query[name] ??= []).push(value);
+    }
+    return query;
+  }
+
+  /** The body as JSON, whatever content type the identity provider gave it. */
+  private _jsonOf(body: unknown): unknown {
+    if (typeof body === 'string') {
+      return JSON.parse(body);
+    }
+    if (body instanceof Uint8Array) {
+      return JSON.parse(DECODER.decode(body));
+    }
+    return body;
+  }
+
+  /** The `KeySetUnavailableError` of a failed fetch: an error status, or anything else. */
+  private _unavailable(e: unknown): KeySetUnavailableError {
+    if (e instanceof KeySetUnavailableError) {
+      return e;
+    }
+    if (e instanceof HttpError) {
+      const status = e.params['status'];
+      return KeySetUnavailableError.from(e, {
+        reason: 'jwks-status',
+        ...(typeof status === 'number' ? { status } : {}),
+        jwksUrl: this._url.href,
+      });
+    }
+    return KeySetUnavailableError.from(e, { reason: 'jwks-fetch', jwksUrl: this._url.href });
   }
 }

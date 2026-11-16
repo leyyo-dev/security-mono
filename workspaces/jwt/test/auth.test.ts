@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { afterEach, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   asl,
@@ -14,6 +14,7 @@ import {
   envSource,
   GROUPS,
   HandlerContext,
+  provider,
   registry,
   ServiceUnavailableError,
 } from '@leyyo/core';
@@ -30,6 +31,7 @@ import {
   TokenRevokedError,
 } from '@leyyo/security-jwt';
 import { vitestKit } from '@leyyo/test/vitest';
+import { FetchProvider } from '@leyyo/http-fetch';
 
 class Probe {
   probe(): void {
@@ -94,6 +96,15 @@ async function authenticate(
 }
 
 jwtAuth.install();
+
+// The key set is fetched through the http-client provider the application attaches.
+beforeAll(() => {
+  FetchProvider.create().attach();
+});
+
+afterAll(() => {
+  provider.$testClear('http-client');
+});
 
 afterEach(() => {
   config.$testReset();
@@ -202,6 +213,27 @@ describe('[1.3] jwtAuth.verify with a key set', () => {
       );
       return true;
     });
+  });
+
+  test('[1.3.3] without an http-client provider the key set is a developer error, not a 503', async () => {
+    provider.$testClear('http-client');
+    onTestFinished(() => {
+      FetchProvider.create().attach();
+    });
+    jwtAuth.settings.configure({
+      ...TRUST,
+      jwksUrl: `${server().url}/no-provider`,
+      algorithms: ['RS256'],
+    });
+    const token = await new jose.SignJWT({ sub: 'u2', iss: ISS, aud: AUD })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1', typ: 'at+jwt' })
+      .setExpirationTime('1h')
+      .sign(privateKey);
+    const error = await testTool.rejectionOf(jwtAuth.verify(token));
+    assert.ok(error instanceof DeveloperError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
+    assert.equal(error.code, 'leyyo.core.provider.missing');
+    assert.equal(typeof error.params['fix'], 'string');
   });
 });
 
