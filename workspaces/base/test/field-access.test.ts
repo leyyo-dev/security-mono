@@ -35,7 +35,7 @@ import {
 } from '@leyyo/security';
 
 class Employee {
-  @Key() @Field('integer') id!: number;
+  @Key() @Field('leyyo.core.Integer') id!: number;
   @Field('string') name!: string;
 
   @Field('number')

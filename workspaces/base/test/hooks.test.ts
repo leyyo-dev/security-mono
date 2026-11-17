@@ -6,7 +6,7 @@ import { CanUpdate, FieldAccessDeniedError, fieldAccess, securityHooks } from '@
 securityHooks.install();
 
 class Salary {
-  @Field('integer') @CanUpdate({ role: ['hr'] }) amount!: number;
+  @Field('leyyo.core.Integer') @CanUpdate({ role: ['hr'] }) amount!: number;
 }
 
 describe('[6.1] securityHooks', () => {

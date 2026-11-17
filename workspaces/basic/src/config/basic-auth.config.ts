@@ -7,5 +7,5 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.security.BasicAuthConfig', { prefix: 'SECURITY_BASIC', switchable: true })
 export class BasicAuthConfig {
   /** The header read, `Basic <base64 of user:password>`. */
-  @Field('text') header = 'Authorization';
+  @Field('leyyo.core.PlainText') header = 'Authorization';
 }

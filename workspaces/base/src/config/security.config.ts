@@ -6,7 +6,7 @@ export class SecurityConfig {
   /** `SECURITY_RESOURCE_ID`: the audience of this service, for `@AllowOwnAudience`. */
   @Field('string') resourceId = '';
   /** `SECURITY_ACR_LEVELS`: the `acr` values from the weakest to the strongest. */
-  @Field('List<text>') acrLevels: string[] = ['low', 'medium', 'high'];
+  @Field('List<leyyo.core.PlainText>') acrLevels: string[] = ['low', 'medium', 'high'];
   /**
    * `SECURITY_IS_SUBLESS_MACHINE`: whether a token without `sub` is a machine's (a client with no
    * user); off by default, so a user's token of an identity provider that leaves `sub` out never
