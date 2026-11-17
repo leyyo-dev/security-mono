@@ -24,3 +24,10 @@
   machine only a warning (the user, 2026-11-17).
 - [8][nth] An **`mtls` scheme** (client certificates), when a partner needs it without a service
   mesh; service-to-service trust stays with the mesh and the tokens (the user, 2026-11-17).
+
+## Docs out of date (user, 2026-11-17)
+
+Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
+
+- [9][mid] The first paragraph of `workspaces/base/README.md` is the monorepo's description pasted
+  before the package's own, with no break between them.
