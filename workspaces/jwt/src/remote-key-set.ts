@@ -35,7 +35,7 @@ const COOLDOWN_MS = 30_000;
  */
 const BACKOFF: RetryOptions = { times: 1, delayMs: 1_000, maxDelayMs: 60_000, jitter: 0.2 };
 
-const log = () => logger.named('leyyo.security.jwt.RemoteKeySet');
+const log = logger.named('leyyo.security.jwt.RemoteKeySet');
 
 /**
  * The key set of an identity provider, fetched from its URL and kept: the last good set is used
@@ -143,7 +143,7 @@ export class RemoteKeySet {
       if (!isUsable) {
         throw e;
       }
-      log().warn('key set refresh failed; the last good set is used', e, {
+      log.warn('key set refresh failed; the last good set is used', e, {
         jwksUrl: this._url.href,
         ageMs: this._age(),
       });

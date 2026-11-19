@@ -162,7 +162,8 @@ export const Allow = allowDef.factory((...actions: string[]) => allowDef.decorat
 /** A rule that denies the actions when it returns `true`; a deny always wins. */
 export const Deny = denyDef.factory((...actions: string[]) => denyDef.decorate(actions));
 
-const log = () => logger.named('leyyo.security.Policy');
+const log = logger.named('leyyo.security.Policy');
+const securityLog = log.tagged('security');
 
 /** The outcome of the rules of a policy for one action. */
 interface Decision {
@@ -259,7 +260,7 @@ export class PolicyEngine implements PolicyView<object> {
   ): Promise<boolean> {
     const policyClass = this.policyOf(recordClass);
     const decision = await this._decide(policyClass, action, record, this._subjectOf(subject));
-    log().debug('policy decision', () => ({
+    log.debug('policy decision', () => ({
       action,
       policy: nameOf(policyClass),
       allowed: decision.isAllowed,
@@ -278,7 +279,7 @@ export class PolicyEngine implements PolicyView<object> {
       return;
     }
     const policy = nameOf(this.policyOf(recordClass));
-    log().tagged('security').info('access denied', { action, policy });
+    securityLog.info('access denied', { action, policy });
     throw new PolicyDeniedError({ action, policy });
   }
 
