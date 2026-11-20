@@ -10,6 +10,7 @@ import {
   defineEndpoint,
   defineHost,
   Field,
+  Fqn,
   GROUPS,
   Key,
   PERMISSIONS,
@@ -25,6 +26,7 @@ import {
   CanSet,
   CanUpdate,
   CanView,
+  DenyClear,
   DenyUpdate,
   DenyView,
   fieldAccess,
@@ -59,6 +61,30 @@ class Team {
 }
 
 const employee = (values: Partial<Employee>): Employee => Object.assign(new Employee(), values);
+
+/** A mechanic of a Velo shop; the pay is set by the head office only. */
+@Fqn('com.velo.shop.Mechanic')
+class Mechanic {
+  @Field('string') name!: string;
+
+  @Field('number')
+  @CanSet({ role: ['head-office'] })
+  @CanUpdate({ role: ['head-office'] })
+  @DenyClear({ role: ['shop-manager'] })
+  pay?: number | undefined;
+}
+
+/** A Velo shop with its mechanics: one at the desk, a team, and one per city of its region. */
+@Fqn('com.velo.shop.Shop')
+class Shop {
+  @Field('string') name!: string;
+  @Field('com.velo.shop.Mechanic | undefined') desk?: Mechanic | undefined;
+  @Field('com.velo.shop.Mechanic[]') team: Mechanic[] = [];
+  @Field('Record<string, com.velo.shop.Mechanic>') byCity: Record<string, Mechanic> = {};
+}
+
+const headOffice: AccessCaller = { roles: ['head-office'] };
+const shopManager: AccessCaller = { roles: ['shop-manager'] };
 
 const hrAdmin: AccessCaller = { roles: ['hr-admin'] };
 
@@ -238,6 +264,75 @@ describe('[4.1] field rules', () => {
     const record = { salary: 1, title: { en: 'dev', tr: 'gel' } };
     testMatch.same(
       fieldAccess.check(Employee, record, { title: { tr: 'gel', en: 'dev' } }, {}),
+      [],
+    );
+  });
+
+  test('[4.1.10] a protected field of a nested DTO is checked too, named by its path', () => {
+    const shop = { name: 'Kadıköy', desk: { name: 'Ayşe' } };
+    testMatch.same(
+      fieldAccess.check(Shop, shop, { desk: { name: 'Ayşe', pay: 42_000 } }, shopManager),
+      ['desk.pay'],
+    );
+    testMatch.same(
+      fieldAccess.check(Shop, shop, { desk: { name: 'Ayşe', pay: 42_000 } }, headOffice),
+      [],
+    );
+    testMatch.same(fieldAccess.check(Shop, undefined, { ...shop }, shopManager), []);
+    assert.throws(
+      () => {
+        fieldAccess.authorize(Shop, undefined, { desk: { name: 'Can', pay: 1 } }, shopManager);
+      },
+      (e: unknown) => e instanceof FieldAccessDeniedError,
+    );
+  });
+
+  test('[4.1.11] a nested value is written whole: a field left out of it is cleared', () => {
+    const shop = { name: 'Kadıköy', desk: { name: 'Ayşe', pay: 42_000 } };
+    testMatch.same(fieldAccess.check(Shop, shop, { desk: { name: 'Ayşe' } }, shopManager), [
+      'desk.pay',
+    ]);
+    testMatch.same(fieldAccess.check(Shop, shop, { desk: undefined }, shopManager), ['desk.pay']);
+    testMatch.same(
+      fieldAccess.check(Shop, shop, { desk: { name: 'Can', pay: 42_000 } }, shopManager),
+      [],
+    );
+    // The top level is a patch: a field left out of it does not change.
+    testMatch.same(fieldAccess.check(Shop, shop, { name: 'Moda' }, shopManager), []);
+  });
+
+  test('[4.1.12] the items of a list are compared by index, the entries of a record by key', () => {
+    const shop = {
+      name: 'Kadıköy',
+      team: [{ name: 'Ayşe', pay: 42_000 }, { name: 'Can' }],
+      byCity: { izmir: { name: 'Deniz', pay: 40_000 } },
+    };
+    testMatch.same(
+      fieldAccess.check(
+        Shop,
+        shop,
+        {
+          team: [
+            { name: 'Ayşe', pay: 42_000 },
+            { name: 'Can', pay: 1 },
+            { name: 'Ece', pay: 2 },
+          ],
+        },
+        shopManager,
+      ),
+      ['team.1.pay', 'team.2.pay'],
+    );
+    testMatch.same(
+      fieldAccess.check(Shop, shop, { byCity: { izmir: { name: 'Deniz' } } }, shopManager),
+      ['byCity.izmir.pay'],
+    );
+    testMatch.same(
+      fieldAccess.check(
+        Shop,
+        shop,
+        { byCity: { izmir: { name: 'Deniz', pay: 40_000 }, bursa: { name: 'Efe' } } },
+        shopManager,
+      ),
       [],
     );
   });

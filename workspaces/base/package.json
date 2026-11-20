@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Security of the Leyyo platform for Node.js: the security area and its providers, authentication schemes and the JWT scheme",
   "keywords": [
     "leyyo",

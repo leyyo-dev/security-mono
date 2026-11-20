@@ -1,7 +1,11 @@
 import {
   builtin,
   callScope,
+  classOfNode,
   DeveloperError,
+  fieldsOf,
+  isDto,
+  shapeClassOf,
   GROUPS,
   Key,
   PERMISSIONS,
@@ -11,6 +15,7 @@ import {
   type AnyClass,
   type DecoratorDef,
   type Token,
+  type TypeNode,
 } from '@leyyo/core';
 import { facetResolution, facetsOf } from './facet-resolution.ts';
 import { permissionEvaluation, resourceOf, type PermissionScope } from './permission-evaluation.ts';
@@ -120,6 +125,80 @@ interface FieldRules {
 }
 
 const isEmpty = (value: unknown): boolean => value === undefined || value === null;
+
+/** How a field holds nested DTOs: one, a list of them, or a record of them by key. */
+interface NestedOf {
+  readonly cls: AnyClass;
+  readonly holds: 'one' | 'list' | 'record';
+}
+
+/** The DTO class a type node names, when it names one (a class with fields, or a shape). */
+function dtoOfNode(node: TypeNode): AnyClass | undefined {
+  if (node.kind !== 'ref') {
+    return undefined;
+  }
+  const cls = (classOfNode(node) as AnyClass | undefined) ?? shapeClassOf(node.name);
+  return cls !== undefined && isDto(cls) ? cls : undefined;
+}
+
+/**
+ * The nested DTOs of a field's type: `Address`, `Address[]` / `Array<Address>` / `List<Address>`,
+ * `Record<string, Address>` / `Map<string, Address>`, each also with `| undefined` or `| null`;
+ * `undefined` for any other type (a union of two DTOs is left to the class-level rules).
+ */
+function nestedOf(node: TypeNode): NestedOf | undefined {
+  switch (node.kind) {
+    case 'ref': {
+      const one = dtoOfNode(node);
+      if (one !== undefined) {
+        return { cls: one, holds: 'one' };
+      }
+      const item = ['Array', 'List', 'Set'].includes(node.name)
+        ? node.args[0]
+        : ['Record', 'Map'].includes(node.name)
+          ? node.args[1]
+          : undefined;
+      const cls = item === undefined ? undefined : dtoOfNode(item);
+      if (cls === undefined) {
+        return undefined;
+      }
+      return { cls, holds: ['Record', 'Map'].includes(node.name) ? 'record' : 'list' };
+    }
+    case 'array': {
+      const cls = dtoOfNode(node.item);
+      return cls === undefined ? undefined : { cls, holds: 'list' };
+    }
+    case 'union': {
+      const members = node.items.filter(
+        (i) =>
+          !(i.kind === 'literal' && i.value === null) &&
+          !(i.kind === 'ref' && ['undefined', 'null'].includes(i.name)),
+      );
+      return members.length === 1 && members[0] !== undefined ? nestedOf(members[0]) : undefined;
+    }
+    case 'literal':
+    case 'tuple':
+    case 'intersection':
+      return undefined;
+  }
+}
+
+/** A value as an object of fields; `{}` for an empty value or one that is no object. */
+const fieldsOfValue = (value: unknown): Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : {};
+
+/** The entries of a list or a record of nested values, by index or by key. */
+function entriesOf(value: unknown, holds: 'list' | 'record'): ReadonlyMap<string, unknown> {
+  if (holds === 'list') {
+    return new Map(Array.isArray(value) ? value.map((v, index) => [String(index), v]) : []);
+  }
+  if (value instanceof Map) {
+    return new Map([...value].map(([key, v]) => [String(key), v]));
+  }
+  return new Map(Object.entries(fieldsOfValue(value)));
+}
 
 /**
  * Two field values are the same: equal, or deeply equal for objects and lists, whatever the order
@@ -254,6 +333,11 @@ export class FieldAccessEngine {
   /**
    * The fields of `input` the caller may not write, given the record as it is now (`undefined`
    * when it is created, so every field counts as empty). Fields not in `input` do not change.
+   * A field that holds nested DTOs (`Address`, `Address[]`, `Record<string, Address>`) is checked
+   * inside too, against the rules of the nested class: a nested value is written whole, so a
+   * nested field missing from it is cleared, an element of a list is compared with the one at its
+   * index, an entry of a record with the one of its key. A denied nested field is named by its
+   * path: `lead.salary`, `members.1.salary`, `branches.izmir.salary`.
    */
   check(
     cls: AnyClass,
@@ -261,24 +345,85 @@ export class FieldAccessEngine {
     input: object,
     caller?: AccessCaller,
   ): readonly string[] {
-    const rules = this.rulesOf(cls);
-    if (rules.size === 0) {
-      return [];
-    }
-    const who = this._scopeOf(caller);
-    const before = (previous ?? {}) as Readonly<Record<string, unknown>>;
-    const after = input as Readonly<Record<string, unknown>>;
     const denied: string[] = [];
-    for (const [field, fieldRules] of rules) {
-      if (!Object.hasOwn(after, field)) {
+    this._check(
+      cls,
+      fieldsOfValue(previous),
+      fieldsOfValue(input),
+      { who: this._scopeOf(caller), isPatch: true, path: '', seen: new Set() },
+      denied,
+    );
+    return denied;
+  }
+
+  /**
+   * Checks the fields of one object: the top-level input as a patch (only its own keys change),
+   * a nested object as a whole (every key of either side).
+   */
+  private _check(
+    cls: AnyClass,
+    before: Readonly<Record<string, unknown>>,
+    after: Readonly<Record<string, unknown>>,
+    at: {
+      readonly who: PermissionScope;
+      readonly isPatch: boolean;
+      readonly path: string;
+      readonly seen: Set<object>;
+    },
+    denied: string[],
+  ): void {
+    // A value met twice on the way (a cycle in the input) is checked once.
+    if (at.seen.has(after)) {
+      return;
+    }
+    at.seen.add(after);
+    const isWritten = (field: string): boolean =>
+      Object.hasOwn(after, field) || (!at.isPatch && Object.hasOwn(before, field));
+    for (const [field, fieldRules] of this.rulesOf(cls)) {
+      if (!isWritten(field)) {
         continue;
       }
       const op = this.operationOf(before[field], after[field]);
-      if (op !== undefined && !this._allows(cls, fieldRules, op, who)) {
-        denied.push(field);
+      if (op !== undefined && !this._allows(cls, fieldRules, op, at.who)) {
+        denied.push(`${at.path}${field}`);
       }
     }
-    return denied;
+    if (!isDto(cls)) {
+      return;
+    }
+    for (const spec of fieldsOf(cls)) {
+      const nested = nestedOf(spec.node);
+      if (nested === undefined || !isWritten(spec.name)) {
+        continue;
+      }
+      const prev = before[spec.name];
+      const next = after[spec.name];
+      if (isSame(prev, next)) {
+        continue;
+      }
+      const inner = { ...at, isPatch: false };
+      if (nested.holds === 'one') {
+        this._check(
+          nested.cls,
+          fieldsOfValue(prev),
+          fieldsOfValue(next),
+          { ...inner, path: `${at.path}${spec.name}.` },
+          denied,
+        );
+        continue;
+      }
+      const prevItems = entriesOf(prev, nested.holds);
+      const nextItems = entriesOf(next, nested.holds);
+      for (const key of new Set([...prevItems.keys(), ...nextItems.keys()])) {
+        this._check(
+          nested.cls,
+          fieldsOfValue(prevItems.get(key)),
+          fieldsOfValue(nextItems.get(key)),
+          { ...inner, path: `${at.path}${spec.name}.${key}.` },
+          denied,
+        );
+      }
+    }
   }
 
   /**

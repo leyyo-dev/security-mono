@@ -317,6 +317,8 @@ class Employee {
 - Answers leave out what the caller may not see; a write the caller may not make is
   `FieldAccessDeniedError` (403), raised by the repositories of `@leyyo/entity` before they write.
 - Only a caller's call is checked; jobs and events of other services write as the system.
+- The write check reaches into nested DTOs (2026-11-20): a mechanic's pay inside a shop's
+  `team` is as protected as a top-level field, named `team.1.pay` in the error.
 - `@Facet('salary')` lets data decide a field instead of rules in code (`facetResolution.use`),
   closed when no resolver is set; the `@Deny*` rules still win.
 

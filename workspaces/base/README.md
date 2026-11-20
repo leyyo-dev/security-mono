@@ -45,6 +45,12 @@ repositories of `@leyyo/entity` call it before they write; it checks only a call
 GraphQL, WebSocket, gRPC, or an authenticated event), so jobs and events of other services write
 as the system.
 
+The write check goes into nested DTOs too: a field typed as a DTO (`Address`), a list of them
+(`Address[]`) or a record of them (`Record<string, Address>`), with `| undefined` or not, is
+checked against the rules of the nested class. A nested value is written whole, so a nested field
+left out of it counts as cleared; a list is compared by index, a record by key. A denied nested
+field is named by its path in the error: `desk.pay`, `team.1.pay`, `byCity.izmir.pay`.
+
 ## Decorators
 
 | Kind           | Decorators                                                                                                  |
