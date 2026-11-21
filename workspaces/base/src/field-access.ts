@@ -237,13 +237,55 @@ function isSame(a: unknown, b: unknown, path: readonly object[] = []): boolean {
     keys.every((k) => Object.hasOwn(right, k) && isSame(left[k], right[k], inner))
   );
 }
-
 /** Reads and applies the field rules of DTO and record classes. */
-export class FieldAccessEngine {
+export interface FieldAccessEngine {
   /**
    * The rules of every field of the class that has some, by field name. Read on every call, so
    * rules loaded later are seen.
    */
+  rulesOf(cls: AnyClass): ReadonlyMap<string, FieldRules>;
+  /** Whether the caller may see the field. */
+  canView(cls: AnyClass, field: string, caller?: AccessCaller): boolean;
+  /**
+   * Whether the caller may see each field of the class, the rules read once; the output
+   * pipeline uses it for every DTO instance it copies.
+   */
+  viewerOf(cls: AnyClass, caller?: AccessCaller): (field: string) => boolean;
+  /** Whether the field has view rules, so it may be left out for some callers. */
+  mayHide(cls: AnyClass, field: string): boolean;
+  /**
+   * The operation a change of a field is: `set` (it was empty), `update` (it had another value),
+   * `clear` (it becomes empty), or none when the value stays.
+   */
+  operationOf(previous: unknown, next: unknown): Exclude<FieldOperation, 'view'> | undefined;
+  /**
+   * The fields of `input` the caller may not write, given the record as it is now (`undefined`
+   * when it is created, so every field counts as empty). Fields not in `input` do not change.
+   * A field that holds nested DTOs (`Address`, `Address[]`, `Record<string, Address>`) is checked
+   * inside too, against the rules of the nested class: a nested value is written whole, so a
+   * nested field missing from it is cleared, an element of a list is compared with the one at its
+   * index, an entry of a record with the one of its key. A denied nested field is named by its
+   * path: `lead.salary`, `members.1.salary`, `branches.izmir.salary`.
+   */
+  check(
+    cls: AnyClass,
+    previous: object | undefined,
+    input: object,
+    caller?: AccessCaller,
+  ): readonly string[];
+  /**
+   * Like `check`, but throws when a field may not be written.
+   * @throws {FieldAccessDeniedError} 403 with the names of the denied fields.
+   */
+  authorize(
+    cls: AnyClass,
+    previous: object | undefined,
+    input: object,
+    caller?: AccessCaller,
+  ): void;
+}
+
+class FieldAccessEngineImpl implements FieldAccessEngine {
   rulesOf(cls: AnyClass): ReadonlyMap<string, FieldRules> {
     const rules = new Map<
       string,
@@ -286,15 +328,10 @@ export class FieldAccessEngine {
     return rules;
   }
 
-  /** Whether the caller may see the field. */
   canView(cls: AnyClass, field: string, caller?: AccessCaller): boolean {
     return this.viewerOf(cls, caller)(field);
   }
 
-  /**
-   * Whether the caller may see each field of the class, the rules read once; the output
-   * pipeline uses it for every DTO instance it copies.
-   */
   viewerOf(cls: AnyClass, caller?: AccessCaller): (field: string) => boolean {
     const rules = this.rulesOf(cls);
     if (rules.size === 0) {
@@ -307,7 +344,6 @@ export class FieldAccessEngine {
     };
   }
 
-  /** Whether the field has view rules, so it may be left out for some callers. */
   mayHide(cls: AnyClass, field: string): boolean {
     const rules = this.rulesOf(cls).get(field);
     return (
@@ -316,10 +352,6 @@ export class FieldAccessEngine {
     );
   }
 
-  /**
-   * The operation a change of a field is: `set` (it was empty), `update` (it had another value),
-   * `clear` (it becomes empty), or none when the value stays.
-   */
   operationOf(previous: unknown, next: unknown): Exclude<FieldOperation, 'view'> | undefined {
     if (isEmpty(next)) {
       return isEmpty(previous) ? undefined : 'clear';
@@ -330,15 +362,6 @@ export class FieldAccessEngine {
     return isSame(previous, next) ? undefined : 'update';
   }
 
-  /**
-   * The fields of `input` the caller may not write, given the record as it is now (`undefined`
-   * when it is created, so every field counts as empty). Fields not in `input` do not change.
-   * A field that holds nested DTOs (`Address`, `Address[]`, `Record<string, Address>`) is checked
-   * inside too, against the rules of the nested class: a nested value is written whole, so a
-   * nested field missing from it is cleared, an element of a list is compared with the one at its
-   * index, an entry of a record with the one of its key. A denied nested field is named by its
-   * path: `lead.salary`, `members.1.salary`, `branches.izmir.salary`.
-   */
   check(
     cls: AnyClass,
     previous: object | undefined,
@@ -426,10 +449,6 @@ export class FieldAccessEngine {
     }
   }
 
-  /**
-   * Like `check`, but throws when a field may not be written.
-   * @throws {FieldAccessDeniedError} 403 with the names of the denied fields.
-   */
   authorize(
     cls: AnyClass,
     previous: object | undefined,
@@ -494,4 +513,4 @@ export class FieldAccessEngine {
 }
 
 /** The field rules of the process. */
-export const fieldAccess = new FieldAccessEngine();
+export const fieldAccess: FieldAccessEngine = new FieldAccessEngineImpl();

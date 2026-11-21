@@ -41,7 +41,7 @@ export {
   DenyUpdate,
   DenyView,
   fieldAccess,
-  FieldAccessEngine,
+  type FieldAccessEngine,
   type FieldAccessRule,
 } from './field-access.ts';
 export { FieldAccessDeniedError } from './errors/field-access-denied.error.ts';
