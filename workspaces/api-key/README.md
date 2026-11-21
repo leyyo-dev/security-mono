@@ -24,6 +24,17 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 security
+🟩 auth
+🟩 authentication
+🟩 api-key
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/security-api-key
 
 The `api-key` scheme of `@Authenticate` of `@leyyo/security`: a key in the `Api-Key` header,

@@ -14,6 +14,13 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/security
 
 Security of the Leyyo platform for Node.js: the security area and its providers, authentication schemes and the JWT scheme

@@ -20,6 +20,13 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
 # @leyyo/security-mono
 
 Security of the Leyyo platform for Node.js: the security area and its providers, authentication schemes and the JWT scheme

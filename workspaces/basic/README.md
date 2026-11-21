@@ -22,6 +22,17 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 security
+🟩 auth
+🟩 authentication
+🟩 basic
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/security-basic
 
 The `basic` scheme of `@Authenticate` of `@leyyo/security`: a user and a password in
