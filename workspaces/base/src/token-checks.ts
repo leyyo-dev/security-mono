@@ -46,7 +46,7 @@ class TokenChecksImpl implements TokenChecks {
 
   useMachineTest(test: (claims: Readonly<Record<string, unknown>>) => boolean): void {
     if (this._machine !== undefined) {
-      throw this._set('machine-test', 'useMachineTest');
+      throw this._set('leyyo.security.token.machine-test-set', 'useMachineTest');
     }
     this._machine = test;
   }
@@ -67,7 +67,7 @@ class TokenChecksImpl implements TokenChecks {
     verify: (ctx: HandlerContext, cnf: Readonly<Record<string, unknown>>) => boolean,
   ): void {
     if (this._binding !== undefined) {
-      throw this._set('binding-verifier', 'useBindingVerifier');
+      throw this._set('leyyo.security.token.binding-verifier-set', 'useBindingVerifier');
     }
     this._binding = verify;
   }
@@ -88,15 +88,11 @@ class TokenChecksImpl implements TokenChecks {
     this._binding = undefined;
   }
 
-  private _set(what: string, method: string): DeveloperError {
-    return new DeveloperError(
-      `leyyo.security.token.${what}-set`,
-      `tokenChecks.${method} is set already`,
-      {
-        hint: 'One test decides it for the whole process, so the routes never disagree.',
-        fix: `Keep one tokenChecks.${method}(...), in the startup code or in one security package.`,
-      },
-    );
+  private _set(key: string, method: string): DeveloperError {
+    return new DeveloperError(key, `tokenChecks.${method} is set already`, {
+      hint: 'One test decides it for the whole process, so the routes never disagree.',
+      fix: `Keep one tokenChecks.${method}(...), in the startup code or in one security package.`,
+    });
   }
 }
 

@@ -142,14 +142,14 @@ class RecordAccessImpl implements RecordAccess {
 
   useSubject(source: RecordSubjectSource): void {
     if (this._source !== undefined) {
-      throw this._set('subject', 'useSubject');
+      throw this._set('leyyo.security.record.subject-set', 'useSubject');
     }
     this._source = source;
   }
 
   useApplier(name: string): void {
     if (this._applier !== undefined) {
-      throw this._set('applier', 'useApplier');
+      throw this._set('leyyo.security.record.applier-set', 'useApplier');
     }
     this._applier = name;
   }
@@ -304,15 +304,11 @@ class RecordAccessImpl implements RecordAccess {
     );
   }
 
-  private _set(what: string, method: string): DeveloperError {
-    return new DeveloperError(
-      `leyyo.security.record.${what}-set`,
-      `recordAccess.${method} is set already`,
-      {
-        hint: 'One source decides it for the whole process, so lists and reads never disagree.',
-        fix: `Keep one recordAccess.${method}(...), in the startup code or in one package.`,
-      },
-    );
+  private _set(key: string, method: string): DeveloperError {
+    return new DeveloperError(key, `recordAccess.${method} is set already`, {
+      hint: 'One source decides it for the whole process, so lists and reads never disagree.',
+      fix: `Keep one recordAccess.${method}(...), in the startup code or in one package.`,
+    });
   }
 }
 
