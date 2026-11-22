@@ -12,6 +12,7 @@ import { securityMiddleware } from './stereotypes.ts';
 import type { PermissionScope } from './permission-evaluation.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
 import { GateClosedError } from './errors/gate-closed.error.ts';
+import { securityArea } from './security-area.ts';
 
 /**
  * What a gate is asked about: the call (`scope`) and, when an evaluator asks for a grant, the
@@ -92,11 +93,11 @@ class GatesImpl implements Gates {
   }
 
   has(name: string): boolean {
-    return this._checks.has(name);
+    return this._find(name) !== undefined;
   }
 
   names(): readonly string[] {
-    return [...this._checks.keys()].sort();
+    return [...new Set([...this._checks.keys(), ...Object.keys(this._provided())])].sort();
   }
 
   passes(
@@ -116,6 +117,21 @@ class GatesImpl implements Gates {
   }
 
   verify(): void {
+    const security = securityArea.find();
+    for (const name of Object.keys(this._provided())) {
+      if (this._checks.has(name)) {
+        throw new DeveloperError(
+          'leyyo.security.gate.gate-set',
+          `The gate ${name} is given by the security provider and registered too`,
+          {
+            gate: name,
+            provider: security?.label,
+            hint: 'One name stands for one condition, so a grant and an endpoint mean the same check.',
+            fix: `Keep the gate of the provider, or give yours another name than ${name}.`,
+          },
+        );
+      }
+    }
     for (const cls of registry.classesBy(gateDef)) {
       for (const entry of registry.decoratorsOf(cls, { def: gateDef })) {
         for (const name of entry.options as readonly string[]) {
@@ -134,15 +150,24 @@ class GatesImpl implements Gates {
     this._checks.clear();
   }
 
+  /** The gates of the attached security provider. */
+  private _provided(): Readonly<Record<string, GateCheck>> {
+    return securityArea.find()?.gates() ?? {};
+  }
+
+  private _find(name: string): GateCheck | undefined {
+    return this._checks.get(name) ?? this._provided()[name];
+  }
+
   private _get(name: string, where?: string): GateCheck {
-    const check = this._checks.get(name);
+    const check = this._find(name);
     if (check === undefined) {
       throw new DeveloperError('leyyo.security.gate.unknown', `No gate is named ${name}`, {
         gate: name,
         ...(where === undefined ? {} : { where }),
-        known: [...this._checks.keys()],
+        known: this.names(),
         hint: 'A gate named by an endpoint or carried by a grant must be registered, or nobody could pass it.',
-        fix: `Add the gate: @GateHandler('${name}') on a method of an injectable, or gates.register('${name}', (q) => ...) at startup.`,
+        fix: `Add the gate: @GateHandler('${name}') on a method of an injectable, gates.register('${name}', (q) => ...) at startup, or gates() of the security provider.`,
       });
     }
     return check;
@@ -176,7 +201,7 @@ const gateDef = builtin('leyyo.security.Gate', () =>
           throw noName('@Gate');
         }
       },
-      defaultCallback: (ctx: HandlerContext, names: readonly string[]) => {
+      callback: (ctx: HandlerContext, names: readonly string[]) => {
         const closed = gatesImpl.closed(names, ctx);
         if (closed !== undefined) {
           throw new GateClosedError({ gate: closed });

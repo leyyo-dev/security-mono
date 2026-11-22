@@ -47,16 +47,23 @@ from the identity provider.
 npm install @leyyo/core @leyyo/server @leyyo/caller @leyyo/security @leyyo/security-api-key
 ```
 
-Once at startup, before handlers are compiled:
+The scheme is given to the security provider the application attaches, once at startup, before
+handlers are compiled:
 
 ```ts
+import { PlainSecurityProvider, secretMatcher } from '@leyyo/security';
 import { apiKeyAuth } from '@leyyo/security-api-key';
 
-apiKeyAuth.install(async (key) => {
-  const found = await keys.findByHash(sha256(key));
+const apiKey = apiKeyAuth.scheme(async (key) => {
+  const found = await keys.findByHash(secretMatcher.hash(key));
   return found === undefined ? undefined : { clientId: found.clientId };
 });
+PlainSecurityProvider.create()
+  .security({ defaultSchemes: ['api-key'], schemes: { 'api-key': apiKey } })
+  .attach();
 ```
+
+A service with JWTs too gives it to `JwtSecurityProvider` of `@leyyo/security-jwt` instead.
 
 ```ts
 @Controller()
@@ -67,7 +74,9 @@ class FeedController {}
 A known key writes `AUTH_SCHEME` (`api-key`), `AUTH_CLAIMS` (the verifier's `claims`, else `azp`
 and, with a user, `sub`), `caller.clientId` and `caller.userId`. An unknown, revoked or expired key
 fails with `CredentialsInvalidError` of `@leyyo/security` (401); the key is never kept or logged.
-Keep keys hashed, never in clear.
+Keep keys hashed, never in clear: store `secretMatcher.hash(key)` and look the key up by it, or
+compare a key with a known one through `secretMatcher.equals` / `equalsHash`, which take constant
+time (`===` tells an attacker how many characters matched).
 
 ## Settings
 

@@ -1,4 +1,5 @@
 import { builtin, DeveloperError, registry, type AnyClass } from '@leyyo/core';
+import { securityArea } from './security-area.ts';
 import type { FieldOperation } from './field-operation.ts';
 import type { PermissionScope } from './permission-evaluation.ts';
 
@@ -15,54 +16,19 @@ export interface FacetQuestion {
   readonly scope: PermissionScope;
 }
 
-/** Decides by data whether the caller may do the operation on the facet. */
-export type FacetResolver = (question: FacetQuestion) => boolean;
-
 /**
  * Decides the fields marked with `@Facet`: by data (the grants of a product), not by rules in
- * code. Without a resolver every facet is closed.
+ * code. The security provider answers (`facet`); without one, or by default, every facet is
+ * closed.
  */
 export interface FacetResolution {
-  /** Whether a resolver is set. */
-  readonly hasResolver: boolean;
-  /** Whether the caller may do the operation on the facet; `false` without a resolver. */
+  /** Whether the caller may do the operation on the facet. */
   allows(question: FacetQuestion): boolean;
-  /**
-   * Sets the resolver, once at startup.
-   * @throws {DeveloperError} `leyyo.security.facet.resolver-set` when one is set.
-   */
-  use(resolver: FacetResolver): void;
-  /** Removes the resolver. Only for tests. */
-  $testReset(): void;
 }
 
 class FacetResolutionImpl implements FacetResolution {
-  private _resolver: FacetResolver | undefined;
-
-  get hasResolver(): boolean {
-    return this._resolver !== undefined;
-  }
-
   allows(question: FacetQuestion): boolean {
-    return this._resolver?.(question) ?? false;
-  }
-
-  use(resolver: FacetResolver): void {
-    if (this._resolver !== undefined) {
-      throw new DeveloperError(
-        'leyyo.security.facet.resolver-set',
-        'The facet resolver is set already',
-        {
-          hint: 'One resolver decides every facet of the process, so the fields never disagree.',
-          fix: 'Keep one facetResolution.use(...), in the startup code or in one security package.',
-        },
-      );
-    }
-    this._resolver = resolver;
-  }
-
-  $testReset(): void {
-    this._resolver = undefined;
+    return securityArea.find()?.facet(question) ?? false;
   }
 }
 
@@ -89,7 +55,7 @@ const facetDef = builtin('leyyo.security.Facet', () =>
 
 /**
  * Marks a field as a facet: who may view, set, update or clear it is decided by data
- * (`facetResolution`), not by rules in code, and it stays closed until the data opens it.
+ * (`facet` of the security provider), not by rules in code, and it stays closed until the data opens it.
  */
 export const Facet = facetDef.factory((name: string) => facetDef.decorate(name));
 

@@ -23,10 +23,10 @@
 
 # @leyyo/security
 
-Security of the Leyyo platform for Node.js: the security area and its providers, authentication schemes and the JWT scheme
 The security of a Leyyo service: the security decorators, record policies and field rules. The
 values of the caller (`AUTH_CLAIMS`, `PERMISSIONS`, `ROLES`, `GROUPS`, ...) and the hooks other
-packages ask (`permissionCheck`, `fieldGuard`) stay in `@leyyo/core`; this package fills them.
+packages ask (`permissionCheck`, `fieldGuard`) stay in `@leyyo/core`; this package fills them
+once a security provider is attached.
 
 ## Setup
 
@@ -34,16 +34,21 @@ packages ask (`permissionCheck`, `fieldGuard`) stay in `@leyyo/core`; this packa
 npm install @leyyo/core @leyyo/security
 ```
 
-Once at startup, before handlers are compiled:
+The application attaches one security provider at startup, before handlers are compiled; it
+answers every security decorator that needs code. Attaching it also makes `fieldGuard` and
+`permissionCheck` of leyyo/core answer from this package.
 
 ```ts
-import { securityHooks } from '@leyyo/security';
+import { JwtSecurityProvider } from '@leyyo/security-jwt';
 
-securityHooks.install(); // fieldGuard and permissionCheck of leyyo/core answer from here
+JwtSecurityProvider.create()
+  .jwt({ issuers: ['https://id.leyyo.net'], audiences: ['orders'] })
+  .security({ defaultSchemes: ['jwt'] })
+  .attach();
 ```
 
-The callbacks of `@Authenticate` (e.g. `@leyyo/security-jwt`) and `@LoadPermissions` (the IAM
-package) are set by their packages.
+A service without JWTs attaches `PlainSecurityProvider` with the schemes it needs; the provider of
+an IAM product extends `JwtSecurityProvider` (see "Security provider").
 
 The field rules then answer in both directions: responses leave out the fields the caller may not
 see (`fieldGuard.viewerOf`), and `fieldGuard.authorizeWrite(cls, previous, input)` of leyyo/core
@@ -75,20 +80,76 @@ Each has its stereotype (`stereotypes` of leyyo/core): the middleware is `check:
 (`interceptor:security` for `@Authorize`, `enricher:security` for an enricher), a `@Policy` class
 is a `policy` (suffix `policy`, it wins over `service`), the field decorators are `access`.
 
+## Security provider
+
+The `security` area of leyyo/core holds one provider (the leyyo `prv` rule), the object that
+answers the decorators: one method per decorator that needs code, named after it. A method with a
+default works without being overridden; a method without one must be overridden when its decorator
+is used, or the start fails (`leyyo.security.provider.missing-hook`). A security decorator in use
+without a provider fails the start too (`leyyo.security.provider.none`). The callbacks of the
+decorators are fixed: `setCallback` cannot replace them, so the provider is the one way in.
+
+| Decorator                                              | Method                                                            | Default                                           |
+| ------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------- |
+| `@Authenticate`                                        | `schemes()`, with the schemes of `.security({ schemes })`         | none of its own                                   |
+| `@LoadPermissions`                                     | `loadPermissions(ctx)`: `{ permissions, roles, groups }`, `false` | none: required when used                          |
+| `@LoadSubject`                                         | `loadSubject(ctx)`: the subject, `false`                          | none: required when used                          |
+| `@HasPermission`, `@DenyPermission`, `permissionCheck` | `hasPermission(action, resource, scope)`, `denyPermission(...)`   | names in `PERMISSIONS`; deny asks `hasPermission` |
+| `@HasRole`, `@DenyRole`, `@HasGroup`, `@DenyGroup`     | `hasRole(roles, scope)`, `denyRole`, `hasGroup`, `denyGroup`      | names in `ROLES` / `GROUPS`; deny asks has        |
+| `@Facet`                                               | `facet(question)`                                                 | closed                                            |
+| `@AuthorizeQuery`, `@AuthorizeRecord`                  | `recordSubject(question)`                                         | none: required when used                          |
+| `@Gate`                                                | `gates()`: gates by name, next to `@GateHandler`                  | none                                              |
+| `@AllowM2m`, `@RequireM2m`                             | `isMachine(claims)`                                               | `sub` equal to `azp` / `client_id`                |
+| `@RequireBoundToken`                                   | `verifyBinding(ctx, cnf)`                                         | none: required when used                          |
+
+`loadPermissions` answers what IAM grants; the decorator writes each list it is given to
+`PERMISSIONS`, `ROLES` and `GROUPS` and leaves the others alone. The field rules (`role`, `group`,
+`permission`) ask the same methods as the endpoint rules, so the two never disagree.
+
+| Class                   | Package               | Schemes                                      |
+| ----------------------- | --------------------- | -------------------------------------------- |
+| `PlainSecurityProvider` | `@leyyo/security`     | only those of `.security({ schemes })`       |
+| `JwtSecurityProvider`   | `@leyyo/security-jwt` | `jwt`, and those of `.security({ schemes })` |
+
+A provider of a product (an IAM client) extends `JwtSecurityProvider` and overrides the methods of
+its IAM; its setup class extends `JwtSecuritySetup` to add its own method. To change one answer in
+an application, extend the provider in the same way; there is no second way to plug in an answer.
+
+```ts
+class AcmeSecurityProvider extends JwtSecurityProvider {
+  static override create(name?: string): JwtSecuritySetup<AcmeSecurityProvider> {
+    return new JwtSecuritySetup(name, (o, n) => new AcmeSecurityProvider(n, o, 'acme'));
+  }
+
+  override async loadPermissions(ctx: HandlerContext): Promise<CallerGrants> {
+    return iam.grantsOf(caller.userId); // cached by the IAM client
+  }
+}
+
+AcmeSecurityProvider.create()
+  .jwt({ issuers: [ISSUER] })
+  .attach();
+```
+
 ## Authentication schemes
 
 `@Authenticate('jwt', 'api-key')` takes the one credential the call carries among the schemes it
-lists; a bare `@Authenticate()` uses `authSchemes.defaults` (`['jwt']`, set others with
-`authSchemes.useDefaults(...)`). A call with none gets 401, one with credentials of two schemes
-`MultipleCredentialsError` (400); an invalid credential fails with the scheme's error and never
-falls through to the next scheme. The scheme writes `AUTH_SCHEME`.
+lists; a bare `@Authenticate()` uses the `defaultSchemes` of the provider (`['jwt']` unless
+`.security({ defaultSchemes })` names others). A call with none gets 401, one with credentials of
+two schemes `MultipleCredentialsError` (400); an invalid credential fails with the scheme's error
+and never falls through to the next scheme. The scheme writes `AUTH_SCHEME`.
 
-The schemes come from their packages, each installed once at startup: `jwtAuth.install()` of
-`@leyyo/security-jwt`, `basicAuth.install(verify)` of `@leyyo/security-basic`,
-`apiKeyAuth.install(verify)` of `@leyyo/security-api-key`; an own one with
-`authSchemes.register(name, { extract, verify })`. At start every `@Authenticate` is checked: a
-scheme name without a scheme is a `DeveloperError` (`leyyo.security.auth.unknown-scheme`). An
-application may still give `@Authenticate` its own callback (`setCallback`) instead.
+The schemes come from the provider: `jwt` of `JwtSecurityProvider`, and those given to its setup,
+`.security({ schemes: { basic: basicAuth.scheme(verify), 'api-key': apiKeyAuth.scheme(verify) } })`
+of `@leyyo/security-basic` and `@leyyo/security-api-key`, or an own `{ extract, verify }`. A name
+given twice is a `DeveloperError` (`leyyo.security.auth.scheme-set`). At start every
+`@Authenticate` and the default schemes it uses are checked: a scheme name without a scheme is a
+`DeveloperError` (`leyyo.security.auth.unknown-scheme`).
+
+The verifiers of `api-key` and `basic` compare secrets with `secretMatcher`, in constant time:
+`equals(given, known)` for a configured secret, `equalsHash(given, storedHash)` and `hash(key)`
+(SHA-256, hex) for API keys kept hashed. Passwords of users are kept with a password hash
+(argon2, bcrypt, scrypt), never with `hash`; its library compares them.
 
 The schemes read the credential from `CALL_REQUEST` of `@leyyo/core`, the caller's request on
 any transport: the request of an HTTP or GraphQL call, and for a WebSocket message the upgrade
@@ -123,11 +184,11 @@ The group is `systemInfo.project` of `@leyyo/core`: `"leyyo": { "project": "gate
 service's package.json, else the `{name}` of the `{name}-mono` it is built in (the build writes it
 into `leyyo.manifest.json`, which the running image reads). Without one, a `this:` permission is a
 `DeveloperError` (`leyyo.security.permission.no-project`) when the decorator is applied, at start.
-`permissionEvaluation.resolve('this:sync')` gives the full name (`gateway:sync`); an own evaluator
-gets the action and the group as its resource.
+`permissionEvaluation.resolve('this:sync')` gives the full name (`gateway:sync`); `hasPermission` of
+the provider gets the action and the group as its resource.
 
-The default compares names in `PERMISSIONS`; a product sets its own evaluator once
-(`permissionEvaluation.use((action, resource, scope) => ...)`), reading what it needs from the call.
+The default compares names in `PERMISSIONS`; the provider of a product overrides `hasPermission`
+(and `denyPermission`), reading what it needs from the call.
 The `permission` values of the field rules (`@CanView`, `@DenyView`, ...) are decided the same
 way, with the `@Resource` of the DTO or record class.
 
@@ -171,12 +232,12 @@ Rules on the claims of the token, each 403 with its own error:
 `@SkipTokenCheck('audience', 'acr')` cancels families of the class on a method. A machine token
 is one with `sub` equal to the client (`azp`, else `client_id`); one without `sub` only when
 `SECURITY_IS_SUBLESS_MACHINE=true` (off by default, so a user's token of an identity provider
-that leaves `sub` out never passes `@AllowM2m` or `@RequireM2m`), unless a product sets its own test
-(`tokenChecks.useMachineTest(...)`); a call without claims (not authenticated) is never a
-machine. `tokenChecks.useBindingVerifier((ctx, cnf) => ...)` checks the DPoP proof or the client
+that leaves `sub` out never passes `@AllowM2m` or `@RequireM2m`), unless the provider overrides `isMachine`;
+a call without claims (not authenticated) is never a machine. `verifyBinding(ctx, cnf)` of the
+provider checks the DPoP proof or the client
 certificate; `@RequireBoundToken()` needs it, since a `cnf` claim alone proves nothing: without a
 verifier the route fails at start, and a call that still reaches it fails with a `DeveloperError`
-(`leyyo.security.token.no-binding-verifier`, 500). A `@RequireAcr` level that
+(`leyyo.security.provider.missing-hook`, 500). A `@RequireAcr` level that
 `SECURITY_ACR_LEVELS` does not have is a `DeveloperError` (`leyyo.security.token.unknown-acr`): when
 the decorator runs if the config is loaded, else at start, else on the call; it never passes.
 `@AllowM2m()` lets a machine token pass the
@@ -201,10 +262,21 @@ reads the call (claims, permissions, what an enricher loaded). An unknown gate i
 
 `@Authorize('read')` checks the handler's result with the `@Policy` of its record class (or
 `{ record: Order }` for plain objects): a record must be allowed (`PolicyDeniedError`, 403), a
-list is filtered (`list: 'deny'` refuses it as a whole). A list answer `{ items, pagination }` is
-a list too: its `items` are checked and its `pagination` is kept as the handler gave it, so
-`total` still counts the records before the policy; a filter after the read cannot know the other
-pages. Where `total` must be right, filter in the query with `@AuthorizeQuery`.
+list is filtered (`list: 'deny'` refuses it as a whole).
+
+It checks after the handler ran, so it is only for routes that read: an HTTP `GET`, a GraphQL
+query, field or subscription. On any other endpoint (a `POST`, `PUT`, `PATCH` or `DELETE`, a
+mutation, a WebSocket message, a gRPC method, a listener) the write would commit before the 403,
+so the start fails (`DeveloperError` `leyyo.security.policy.authorize-write`). There, check the
+record before the handler: `@AuthorizeRecord('update')` (below), or `policy.authorize(action,
+record)` in the handler before the write. A list behind `POST .../filter` reads, but its method
+says nothing of that: filter it in the query with `@AuthorizeQuery('see')`.
+
+A list answer `{ items, pagination }` is a list too: its `items` are checked and its `pagination`
+answers without `total`, which would count the records the caller may not see (also on the other
+pages, which a filter after the read never sees). It says `more` instead, the field of lists that
+don't count (`more` of the handler is kept; otherwise it is read from `offset`, the records read
+and `total`). Where an exact `total` is needed, filter in the query with `@AuthorizeQuery`.
 
 ## Record markers
 
@@ -232,7 +304,7 @@ update outside its boundaries or classifications, 403). The package of the store
 without a token) is not filtered.
 
 `recordAccess.conditions(action, cls)` builds the conditions from the markers of the class and the
-caller that the product gives with `recordAccess.useSubject(({ action, cls, markers }) => ...)`
+caller that `recordSubject({ action, cls, markers })` of the provider gives
 (`'all'`, `'none'` or a `RecordSubject`: `user`, ACL `tokens`, `allowParents`, `denyParents`,
 `classifications`, `boundaries` as terms):
 
@@ -242,20 +314,21 @@ caller that the product gives with `recordAccess.useSubject(({ action, cls, mark
 - the classification (`@Classification`) among the caller's;
 - the boundaries (`@Boundary`) inside one of the caller's terms (OR of terms, AND of models).
 
-A class without record markers is filtered too: the subject source is asked (`'none'` reads no
+A class without record markers is filtered too: `recordSubject` is asked (`'none'` reads no
 record) and the ACL tokens apply; only the owner, the classification and the boundaries need
 their markers. The ACL fields are `_auth.allowTokens`,
 `_auth.denyTokens`, `_auth.inheritLineage` and `_auth.lineage` by default
 (`RecordAccessConfig`, `SECURITY_RECORD_*`); `@leyyo/security-entity` indexes them as lists on
 every record collection. At start an `@AuthorizeQuery` or `@AuthorizeRecord`
-without a subject source (`leyyo.security.record.no-subject`) or a package applying them
+without a provider that answers `recordSubject` (`leyyo.security.provider.missing-hook`) or a
+package applying them
 (`leyyo.security.record.no-applier`) fails.
 
 ## Facets
 
 A field marked `@Facet('salary')` is decided by data, not by rules in code: `facetResolution` asks
-the resolver a product sets once (`facetResolution.use(({ facet, operation, resource, scope }) =>
-...)`), for `view`, `set`, `update` and `clear`. Without a resolver a facet is closed; the
+`facet({ facet, operation, cls, resource, scope })` of the provider, for `view`, `set`, `update`
+and `clear`. By default, and without a provider, a facet is closed; the
 `@Deny*` rules of the field still win.
 
 User groups come with the permissions (`@LoadPermissions`), never from the token by default, so

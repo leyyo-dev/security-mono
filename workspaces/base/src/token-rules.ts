@@ -11,7 +11,8 @@ import {
 import { securityMiddleware } from './stereotypes.ts';
 import { SecurityConfig } from './config/security.config.ts';
 import { Authenticate, FORBIDDEN, SECURED_CONTEXTS } from './security.ts';
-import { AllowM2m, isMachineCall, noBindingVerifier, tokenChecks } from './token-checks.ts';
+import { AllowM2m, isMachineCall, tokenChecks } from './token-checks.ts';
+import { securityArea } from './security-area.ts';
 import { claimTexts } from './claim-texts.ts';
 import { AudienceNotAllowedError } from './errors/audience-not-allowed.error.ts';
 import { ClientNotAllowedError } from './errors/client-not-allowed.error.ts';
@@ -80,7 +81,7 @@ function tokenCheck<O>(
         after: [Authenticate],
         failure: FORBIDDEN,
         ...(validate === undefined ? {} : { validate }),
-        defaultCallback: (ctx: HandlerContext, options: O) => {
+        callback: (ctx: HandlerContext, options: O) => {
           if (!isSkipped(ctx, family)) {
             decide(ctx, claimsOf(ctx), options);
           }
@@ -289,9 +290,9 @@ const requireBoundDef = tokenCheck<undefined>('RequireBoundToken', 'bound', (ctx
 });
 /**
  * The token is bound to a key of the client (`cnf`: DPoP `jkt`, RFC 9449, or mTLS `x5t#S256`, RFC
- * 8705), and its proof holds (`tokenChecks.useBindingVerifier`); 403 otherwise. The verifier is
+ * 8705), and its proof holds (`verifyBinding` of the security provider); 403 otherwise. The verifier is
  * required: without one the route fails at start, and a call that still reaches the check fails
- * with a `DeveloperError` (`leyyo.security.token.no-binding-verifier`), never a pass.
+ * with a `DeveloperError` (`leyyo.security.provider.missing-hook`), never a pass.
  * @see RFC 9449
  */
 export const RequireBoundToken = requireBoundDef.factory(() => requireBoundDef.decorate(undefined));
@@ -354,10 +355,7 @@ lifecycleExtensions.add({
 lifecycleExtensions.add({
   name: 'leyyo.security.RequireBoundToken',
   attach: () => {
-    const [cls] = registry.classesBy(requireBoundDef);
-    if (cls !== undefined && !tokenChecks.hasBindingVerifier) {
-      throw noBindingVerifier(cls.name);
-    }
+    securityArea.requireHook(requireBoundDef, 'verifyBinding', 'RequireBoundToken');
     return () => undefined;
   },
 });

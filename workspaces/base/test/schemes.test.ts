@@ -1,9 +1,17 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { AUTH_CLAIMS, type AnyClass, type HandlerContext } from '@leyyo/core';
-import { Authenticate, authSchemes, CredentialsInvalidError } from '@leyyo/security';
-import { httpFixture, invokeHandler } from './support.ts';
+import {
+  AUTH_CLAIMS,
+  Container,
+  lifecycleExtensions,
+  Output,
+  provider,
+  type AnyClass,
+  type HandlerContext,
+} from '@leyyo/core';
+import { Authenticate, CredentialsInvalidError, secretMatcher } from '@leyyo/security';
+import { attachSecurity, httpFixture, invokeHandler } from './support.ts';
 
 const { Api, Get } = httpFixture('schemes-test');
 
@@ -26,12 +34,14 @@ function scheme(name: string) {
 class SchemeApi {
   @Get('/both')
   @Authenticate('jwt', 'api-key')
+  @Output('string')
   both(): string {
     return 'both';
   }
 
   @Get('/plain')
   @Authenticate()
+  @Output('string')
   plain(): string {
     return 'plain';
   }
@@ -41,14 +51,23 @@ function run(member: string, raw: Raw, cls: AnyClass = SchemeApi) {
   return invokeHandler(cls, member, raw);
 }
 
+const both = { jwt: scheme('jwt'), 'api-key': scheme('api-key') };
+
+/** Runs the start check of the schemes. */
+function verifyAtStart(): void {
+  lifecycleExtensions
+    .list()
+    .find((e) => e.name === 'leyyo.security.auth-schemes')
+    ?.attach(new Container({ classes: [] }));
+}
+
 afterEach(() => {
-  authSchemes.$testReset();
+  provider.$testClear('security');
 });
 
-describe('[11.1] authentication schemes', () => {
-  test('[11.1.1] the one credential of the listed schemes decides; none is 401, two are 400', async () => {
-    authSchemes.register('jwt', scheme('jwt'));
-    authSchemes.register('api-key', scheme('api-key'));
+describe('authentication schemes', () => {
+  test('[security-t100] the one credential of the listed schemes decides; none is 401, two are 400', async () => {
+    attachSecurity({}, { schemes: both });
     testMatch.like(await run('both', { jwt: 'u1' }), { ok: true });
     testMatch.like(await run('both', { 'api-key': 'k1' }), { ok: true });
     testMatch.like(await run('both', {}), { status: 401 });
@@ -58,45 +77,45 @@ describe('[11.1] authentication schemes', () => {
     });
   });
 
-  test('[11.1.2] an invalid credential never falls through to the next scheme', async () => {
-    authSchemes.register('jwt', scheme('jwt'));
-    authSchemes.register('api-key', scheme('api-key'));
+  test('[security-t101] an invalid credential never falls through to the next scheme', async () => {
+    attachSecurity({}, { schemes: both });
     testMatch.like(await run('both', { jwt: 'bad' }), {
       status: 401,
       body: { name: 'leyyo.security.CredentialsInvalidError' },
     });
   });
 
-  test('[11.1.3] a bare @Authenticate() uses the defaults', async () => {
-    authSchemes.register('jwt', scheme('jwt'));
-    authSchemes.register('api-key', scheme('api-key'));
-    testMatch.same(authSchemes.defaults, ['jwt']);
+  test('[security-t102] a bare @Authenticate() uses the default schemes of the provider', async () => {
+    testMatch.same(attachSecurity({}, { schemes: both }).defaultSchemes, ['jwt']);
     testMatch.like(await run('plain', { 'api-key': 'k1' }), { status: 401 });
-    authSchemes.useDefaults('api-key');
+    attachSecurity({}, { schemes: both, defaultSchemes: ['api-key'] });
     testMatch.like(await run('plain', { 'api-key': 'k1' }), { ok: true });
   });
 
-  test('[11.1.4] an unknown scheme fails at start; a name is registered once', () => {
-    authSchemes.register('jwt', scheme('jwt'));
-    assert.throws(
-      () => {
-        authSchemes.verify();
-      },
-      testMatch.error({ code: 'leyyo.security.auth.unknown-scheme' }),
-    );
-    authSchemes.register('api-key', scheme('api-key'));
-    authSchemes.verify();
-    assert.throws(
-      () => {
-        authSchemes.register('jwt', scheme('jwt'));
-      },
-      testMatch.error({ code: 'leyyo.security.auth.scheme-set' }),
-    );
-    assert.throws(
-      () => {
-        authSchemes.useDefaults();
-      },
-      testMatch.error({ code: 'leyyo.security.auth.no-scheme' }),
-    );
+  test('[security-t103] an unknown scheme fails at start, also among the defaults', () => {
+    attachSecurity({}, { schemes: { jwt: scheme('jwt') } });
+    assert.throws(verifyAtStart, testMatch.error({ code: 'leyyo.security.auth.unknown-scheme' }));
+    attachSecurity({}, { schemes: both, defaultSchemes: ['basic'] });
+    assert.throws(verifyAtStart, testMatch.error({ code: 'leyyo.security.auth.unknown-scheme' }));
+    attachSecurity({}, { schemes: both });
+    verifyAtStart();
+  });
+});
+
+describe('secretMatcher', () => {
+  test('[security-t104] equals compares secrets of any length', () => {
+    assert.equal(secretMatcher.equals('k-partner', 'k-partner'), true);
+    assert.equal(secretMatcher.equals('k-partner', 'k-partnex'), false);
+    assert.equal(secretMatcher.equals('k', 'k-partner'), false);
+    assert.equal(secretMatcher.equals('', ''), true);
+  });
+
+  test('[security-t105] a secret matches its stored hash, in either case of hex', () => {
+    const stored = secretMatcher.hash('k-partner');
+    assert.match(stored, /^[0-9a-f]{64}$/);
+    assert.equal(secretMatcher.equalsHash('k-partner', stored), true);
+    assert.equal(secretMatcher.equalsHash('k-partner', stored.toUpperCase()), true);
+    assert.equal(secretMatcher.equalsHash('k-other', stored), false);
+    assert.equal(secretMatcher.equalsHash('k-partner', 'not-a-hash'), false);
   });
 });

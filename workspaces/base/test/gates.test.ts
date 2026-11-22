@@ -6,8 +6,8 @@ import {
   Container,
   Injectable,
   lifecycleExtensions,
+  Output,
   PERMISSIONS,
-  registry,
   type AnyClass,
 } from '@leyyo/core';
 import {
@@ -18,19 +18,18 @@ import {
   LoadPermissions,
   type GateQuestion,
 } from '@leyyo/security';
-import { httpFixture, invokeHandler } from './support.ts';
+import { attachSecurity, httpFixture, invokeHandler } from './support.ts';
 
 const { Api, Get } = httpFixture('gates-test');
 
 type Raw = Record<string, unknown>;
 
-registry.get(Authenticate).setCallback((ctx) => {
-  ctx.set(AUTH_CLAIMS, (ctx.raw as Raw | undefined) ?? {});
-  return true;
-});
-registry.get(LoadPermissions).setCallback((ctx) => {
-  ctx.set(PERMISSIONS, ['report:export']);
-  return true;
+attachSecurity({
+  authenticate: (ctx) => {
+    ctx.set(AUTH_CLAIMS, (ctx.raw as Raw | undefined) ?? {});
+    return true;
+  },
+  loadPermissions: () => ({ permissions: ['report:export'] }),
 });
 
 const claim = (q: GateQuestion, name: string): unknown => q.scope.find(AUTH_CLAIMS)?.[name];
@@ -41,6 +40,7 @@ const claim = (q: GateQuestion, name: string): unknown => q.scope.find(AUTH_CLAI
 class GateApi {
   @Get('/export')
   @Gate('work-hours', 'mfa-recent')
+  @Output('string')
   export(): string {
     return 'export';
   }
@@ -54,8 +54,8 @@ afterEach(() => {
   gates.$testReset();
 });
 
-describe('[12.1] gates', () => {
-  test('[12.1.1] every gate of an endpoint must pass; the first closed one is named', async () => {
+describe('gates', () => {
+  test('[security-t53] every gate of an endpoint must pass; the first closed one is named', async () => {
     gates.register('work-hours', (q) => claim(q, 'hour') === 10);
     gates.register('mfa-recent', (q) => claim(q, 'mfa') === true);
     testMatch.like(await run('export', { hour: 10, mfa: true }), { ok: true });
@@ -68,7 +68,7 @@ describe('[12.1] gates', () => {
     });
   });
 
-  test('[12.1.2] a gate reads what IAM granted; an evaluator asks with the action and resource', () => {
+  test('[security-t54] a gate reads what IAM granted; an evaluator asks with the action and resource', () => {
     const asked: GateQuestion[] = [];
     gates.register('owner-only', (q) => {
       asked.push(q);
@@ -80,7 +80,7 @@ describe('[12.1] gates', () => {
     testMatch.like(asked[0], { gate: 'owner-only', action: 'export', resource: 'report' });
   });
 
-  test('[12.1.3] an unknown gate fails at start and when asked; a name is registered once', () => {
+  test('[security-t55] an unknown gate fails at start and when asked; a name is registered once', () => {
     gates.register('work-hours', () => true);
     assert.throws(
       () => {
@@ -101,7 +101,7 @@ describe('[12.1] gates', () => {
     assert.throws(() => Gate(), testMatch.error({ code: 'leyyo.security.gate.no-name' }));
   });
 
-  test('[12.1.4] @GateHandler methods become gates at start and leave at stop', () => {
+  test('[security-t56] @GateHandler methods become gates at start and leave at stop', () => {
     @Injectable()
     class OfficeGates {
       readonly openHour = 10;
@@ -126,7 +126,7 @@ describe('[12.1] gates', () => {
     assert.equal(gates.has('work-hours'), false);
   });
 
-  test('[12.1.5] names lists the gates, sorted', () => {
+  test('[security-t57] names lists the gates, sorted', () => {
     gates.register('b-gate', () => true);
     gates.register('a-gate', () => true);
     testMatch.same(gates.names(), testMatch.someOf(['a-gate', 'b-gate']));

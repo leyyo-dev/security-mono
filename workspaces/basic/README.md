@@ -46,15 +46,24 @@ for tools and internal endpoints; users of a product sign in through the identit
 npm install @leyyo/core @leyyo/server @leyyo/caller @leyyo/security @leyyo/security-basic
 ```
 
-Once at startup, before handlers are compiled:
+The scheme is given to the security provider the application attaches, once at startup, before
+handlers are compiled:
 
 ```ts
+import { secretMatcher } from '@leyyo/security';
 import { basicAuth } from '@leyyo/security-basic';
+import { JwtSecurityProvider } from '@leyyo/security-jwt';
 
-basicAuth.install(async (user, password) =>
-  (await users.check(user, password)) ? { userId: user } : undefined,
+// A user of a tool, its password from the config:
+const basic = basicAuth.scheme((user, password) =>
+  secretMatcher.equals(user, settings.user) && secretMatcher.equals(password, settings.password)
+    ? { userId: user }
+    : undefined,
 );
+JwtSecurityProvider.create().security({ schemes: { basic } }).attach();
 ```
+
+A service without JWTs attaches `PlainSecurityProvider` of `@leyyo/security` the same way.
 
 ```ts
 @Controller()
@@ -65,7 +74,9 @@ class ReportController {}
 A right credential writes `AUTH_SCHEME` (`basic`), `AUTH_CLAIMS` (the verifier's `claims`, else
 `{ sub: userId }`) and `caller.userId`. A wrong or malformed one fails with
 `CredentialsInvalidError` of `@leyyo/security` (401); the password is never kept or logged. Compare
-passwords in constant time (a hash library does).
+a configured password with `secretMatcher.equals` of `@leyyo/security` (constant time; `===` tells
+an attacker how many characters matched); passwords of users are kept with a password hash
+(argon2, bcrypt, scrypt), whose library compares them.
 
 ## Settings
 

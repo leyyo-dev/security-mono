@@ -8,16 +8,19 @@ import {
   logger,
   nameOf,
   registry,
+  lifecycleExtensions,
   setupError,
   token,
   type AnyClass,
   type Container,
   type DecoratorDef,
+  type DecoratorEntry,
   type HandlerContext,
 } from '@leyyo/core';
 import { securityMiddleware } from './stereotypes.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
 import { PolicyDeniedError } from './errors/policy-denied.error.ts';
+import { securityArea } from './security-area.ts';
 
 /**
  * Record-level authorization. The security checks answer "may the caller call this endpoint";
@@ -79,6 +82,15 @@ export interface PolicyView<R> {
 export interface PolicyEngine extends PolicyView<object> {
   for<R>(recordClass: abstract new (...args: never[]) => R): PolicyView<R>;
   policyOf(recordClass: AnyClass): AnyClass;
+  /**
+   * Checks at start that every `@Authorize` is on a route that only reads: an HTTP `GET`, or a
+   * GraphQL query, field or subscription (a lifecycle extension calls it). `@Authorize` checks
+   * the handler's result, so on a route that writes the write would commit before the 403; an
+   * endpoint that says nothing about it (WebSocket, gRPC, events, ...) counts as a write.
+   * Checks the classes of the container, or every class of the registry without one.
+   * @throws {DeveloperError} `leyyo.security.policy.authorize-write`.
+   */
+  verify(container?: Container): void;
 }
 
 const policyDef = builtin('leyyo.security.Policy', () =>
@@ -242,6 +254,61 @@ class PolicyEngineImpl implements PolicyEngine {
     );
   }
 
+  verify(container?: Container): void {
+    const classes =
+      container === undefined
+        ? registry.classesBy(authorizeDef)
+        : container.classesBy(authorizeDef);
+    for (const cls of classes) {
+      for (const { member } of registry.decoratorsOf(cls, { def: authorizeDef })) {
+        if (member === undefined) {
+          continue;
+        }
+        const write = registry
+          .decoratorsOf(cls, { member, category: 'endpoint' })
+          .find((e) => !this._isRead(e));
+        if (write !== undefined) {
+          throw this._authorizeOnWrite(cls, member, write);
+        }
+      }
+    }
+  }
+
+  /** Whether the endpoint only reads, by what its options say: an HTTP method, a GraphQL kind. */
+  private _isRead(endpoint: DecoratorEntry): boolean {
+    const options: unknown = endpoint.options;
+    if (typeof options !== 'object' || options === null) {
+      return false;
+    }
+    const { method, kind } = options as Partial<Record<'method' | 'kind', unknown>>;
+    const contexts = endpoint.def.contexts ?? [];
+    if (contexts.includes('http')) {
+      return method === 'GET';
+    }
+    if (contexts.includes('graphql')) {
+      return typeof kind === 'string' && kind !== 'mutation';
+    }
+    return false;
+  }
+
+  private _authorizeOnWrite(
+    cls: AnyClass,
+    member: string,
+    endpoint: DecoratorEntry,
+  ): DeveloperError {
+    const where = `${nameOf(cls)}.${member}`;
+    return new DeveloperError(
+      'leyyo.security.policy.authorize-write',
+      `@Authorize on ${where} is on a route that writes`,
+      {
+        where,
+        endpoint: endpoint.def.fqn,
+        hint: '@Authorize runs the handler first and checks its result, so on a route that writes the write would commit before the 403. It is only for routes that read: an HTTP GET, a GraphQL query, field or subscription.',
+        fix: `Check the record before the handler: @AuthorizeRecord('update') on ${where} (the store finds only a record the caller may act on); for a list (also a POST .../filter, which reads) filter in the query with @AuthorizeQuery('see'), which keeps an exact total; or call policy.authorize(action, record) in the handler before the write.`,
+      },
+    );
+  }
+
   private _recordClassOf(record: unknown): AnyClass {
     if (typeof record !== 'object' || record === null) {
       throw new DeveloperError(
@@ -308,7 +375,7 @@ class PolicyEngineImpl implements PolicyEngine {
         'No policy subject: pass one or load it with @LoadSubject',
         {
           hint: 'Rules decide for a subject; without one given, the engine reads SUBJECT of the active call, which was not set.',
-          fix: 'Pass the subject: policy.can(action, record, subject), or put @LoadSubject() on the API and set its callback:\nregistry.get(LoadSubject).setCallback((ctx) => { ctx.set(SUBJECT, { ... }); return true; });',
+          fix: 'Pass the subject: policy.can(action, record, subject), or put @LoadSubject() on the API: loadSubject of the security provider gives it.',
         },
       );
     }
@@ -386,14 +453,32 @@ const loadSubjectDef = builtin('leyyo.security.LoadSubject', () =>
       tags: ['security'],
       after: [Authenticate, LoadPermissions],
       failure: FORBIDDEN,
+      callback: async (ctx: HandlerContext) => {
+        const subject = await securityArea.get(ctx.host.name).loadSubject(ctx);
+        if (subject === false) {
+          return false;
+        }
+        ctx.set(SUBJECT, subject);
+        return true;
+      },
     }),
   ),
 );
 /**
- * Builds the caller as policies see it and writes it to `SUBJECT`, once per call; `false`
- * answers 403. Its callback must be set by the application.
+ * Builds the caller as policies see it and writes it to `SUBJECT`, once per call: `loadSubject` of
+ * the security provider answers; `false` answers 403. A provider that does not answer it fails
+ * the start.
  */
 export const LoadSubject = loadSubjectDef.factory(() => loadSubjectDef.decorate());
+
+// At start: `@LoadSubject` in use needs a provider that answers it.
+lifecycleExtensions.add({
+  name: 'leyyo.security.LoadSubject',
+  attach: () => {
+    securityArea.requireHook(registry.get(LoadSubject), 'loadSubject', 'LoadSubject');
+    return () => undefined;
+  },
+});
 
 /** Options of `@Authorize`. */
 export interface AuthorizeOptions {
@@ -422,6 +507,20 @@ function isListEnvelope(value: unknown): value is ListEnvelope {
   }
   const { items, pagination } = value as Partial<Record<'items' | 'pagination', unknown>>;
   return Array.isArray(items) && typeof pagination === 'object' && pagination !== null;
+}
+
+/**
+ * The pagination of a list whose records went through `@Authorize`: `total` would count the
+ * records the caller may not see (also on the other pages, which are not read), so it is left
+ * out and `more` (the `pag` field of lists that don't count) says whether records follow.
+ */
+function uncounted(pagination: object, read: number): object {
+  const { total, ...rest } = pagination as Partial<Record<'total' | 'offset' | 'more', unknown>>;
+  if (typeof rest.more === 'boolean' || typeof total !== 'number') {
+    return rest;
+  }
+  const offset = typeof rest.offset === 'number' ? rest.offset : 0;
+  return { ...rest, more: offset + read < total };
 }
 
 /** The records of a list the caller may see (`filter`), or all of them, or a 403 (`deny`). */
@@ -473,14 +572,15 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
           return authorizeList(view, spec, result as unknown[] as object[], subject);
         }
         if (isListEnvelope(result)) {
-          // The pagination stays as the handler gave it: a filter after the read cannot correct
-          // `total` (other pages are not read); @AuthorizeQuery filters in the query instead.
+          // A filter after the read cannot correct `total` (other pages are not read), so the
+          // answer says `more` instead; @AuthorizeQuery filters in the query and keeps `total`.
           const items = await authorizeList(view, spec, result.items as object[], subject);
           return Object.assign(
             Object.create(Object.getPrototypeOf(result) as object | null),
             result,
             {
               items,
+              pagination: uncounted(result.pagination, result.items.length),
             },
           ) as unknown;
         }
@@ -494,11 +594,22 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
 /**
  * Checks the handler's result with its policy: a record must be allowed (403 otherwise), a list
  * is filtered (or denied as a whole with `list: 'deny'`). A list answer `{ items, pagination }`
- * is a list too: its `items` are filtered and its `pagination` is kept as it is, so `total` (and
- * `more`) still count the records before the policy; a filter after the read cannot know the
- * other pages. For a right `total`, filter in the query with `@AuthorizeQuery`. Needs the
- * subject (`@LoadSubject`).
+ * is a list too: its `items` are checked and its `pagination` answers without `total`, with
+ * `more` instead, since `total` would count the records the caller may not see and a filter
+ * after the read cannot know the other pages. For an exact `total`, filter in the query with
+ * `@AuthorizeQuery`. Only on routes that read (an HTTP `GET`, a GraphQL query, field or
+ * subscription): the handler runs before the check, so on a route that writes the start fails;
+ * check the record before the handler there with `@AuthorizeRecord`. Needs the subject
+ * (`@LoadSubject`).
  */
 export const Authorize = authorizeDef.factory((action: string, options: AuthorizeOptions = {}) =>
   authorizeDef.decorate({ ...options, action }),
 );
+
+lifecycleExtensions.add({
+  name: 'leyyo.security.policy',
+  attach: (container) => {
+    policy.verify(container);
+    return () => undefined;
+  },
+});

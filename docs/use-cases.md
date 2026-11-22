@@ -20,14 +20,16 @@ credential the call carries among the listed schemes. None is 401; credentials o
 falls through.
 
 ```ts
-import { jwtAuth } from '@leyyo/security-jwt';
+import { JwtSecurityProvider } from '@leyyo/security-jwt';
 import { apiKeyAuth } from '@leyyo/security-api-key';
 
-jwtAuth.install();
-apiKeyAuth.install(async (key) => {
+const apiKey = apiKeyAuth.scheme(async (key) => {
   const found = await keys.findByHash(sha256(key));
   return found === undefined ? undefined : { clientId: found.clientId };
 });
+JwtSecurityProvider.create()
+  .security({ schemes: { 'api-key': apiKey } })
+  .attach();
 
 @Controller()
 @Authenticate('jwt', 'api-key')
@@ -38,9 +40,11 @@ class FeedController {}
 
 - No way to reach a route with a broken credential by adding another one.
 - `AUTH_SCHEME` says which scheme the call used, for logs and later rules.
-- A scheme name without an installed scheme fails at start
+- A scheme name the provider does not have fails at start
   (`leyyo.security.auth.unknown-scheme`), not on the first call.
-- An own scheme is `authSchemes.register(name, { extract, verify })`.
+- An own scheme is one more entry of `.security({ schemes: { name: { extract, verify } } })`.
+
+**security-u12**
 
 ## The same authentication on every transport
 
@@ -61,6 +65,8 @@ broker message.
 - One decorator, the same behaviour everywhere.
 - A token that expires or is revoked while a WebSocket stays open fails from the next message.
 - An own scheme gets the same reach without transport code.
+
+**security-u13**
 
 ## JWT verification that survives an identity provider outage (2026-11-16)
 
@@ -87,6 +93,8 @@ truly cannot verify, the call fails with `KeySetUnavailableError` (503), never w
 - The key set is fetched with `HttpClient` of `@leyyo/http`, sending no token, correlation id or
   baggage to the third party.
 
+**security-u14**
+
 ## JWT defaults that cannot be weakened
 
 **Situation.** Most JWT incidents are configuration: any audience accepted, a token of another
@@ -98,13 +106,15 @@ service let in, `alg: none`, a token in a URL that ends up in access logs.
 **What Leyyo offers.** Always on: the signature by a key of the set by `kid` (never `jku`, `x5u`
 or `x5c`), never `alg: none`, `exp` required, `typ` checked (`at+jwt`, RFC 9068), unknown `crit`
 refused. `SECURITY_JWT_ISSUERS` and `SECURITY_JWT_AUDIENCES` are required outside a local run; a
-secret under 32 bytes is refused. The token is read only from the header. Revocation is a hook:
+secret under 32 bytes is refused. The token is read only from the header. Revocation is a method
+of the provider, overridden by the provider of a product:
 
 ```ts
-jwtAuth.useRevocation({
-  isSessionRevoked: (sid) => sessions.isEnded(sid),
-  isTokenRevoked: (jti) => usedTokens.has(jti),
-});
+class AcmeSecurityProvider extends JwtSecurityProvider {
+  override isSessionRevoked(sid: string): Promise<boolean> {
+    return sessions.isEnded(sid);
+  }
+}
 ```
 
 **What it brings.**
@@ -114,6 +124,8 @@ jwtAuth.useRevocation({
 - Logged-out sessions and used tokens are refused (`TokenRevokedError`, 401).
 - `TokenExpiredError` and `TokenInvalidError` are told apart, so a front end refreshes only when
   it should.
+
+**security-u15**
 
 ## Token checks of modern OAuth
 
@@ -142,10 +154,12 @@ Others: `@AllowOwnAudience`, `@AllowClient`, `@DenyM2m`, `@RequireM2m`, `@AllowM
 **What it brings.**
 
 - Step-up authentication and sender-constrained tokens as one line each.
-- `@RequireBoundToken` without a proof verifier (`tokenChecks.useBindingVerifier`) fails at start:
+- `@RequireBoundToken` without a proof verifier (`verifyBinding` of the provider) fails at start:
   a `cnf` claim alone proves nothing.
 - A token without `sub` is a machine only when `SECURITY_IS_SUBLESS_MACHINE=true`, so a user's
   token of a provider that leaves `sub` out never passes as a service.
+
+**security-u16**
 
 ## Rules on any claim
 
@@ -167,6 +181,8 @@ tokens; a third needs an employee number.
 
 - List claims, dotted names for nested claims, strict comparison, the same on every scheme.
 - The errors (`ClaimRequiredError`, `ClaimDeniedError`) name the claim, never its value.
+
+**security-u17**
 
 ## Permissions that read the same in every service of a group
 
@@ -197,8 +213,10 @@ class VoucherController {
 - The same code in every service of a group.
 - Every permission, role and group rule without `@Authenticate` in its chain fails at start
   (`leyyo.security.auth.no-authentication`): no rule silently checks an anonymous caller.
-- A product replaces the evaluator once (`permissionEvaluation.use(...)`); `@HasRole`,
-  `@HasGroup` and the field rules use the same decision.
+- The provider of a product overrides `hasPermission` (and `hasRole`, `hasGroup`); the endpoint
+  rules and the field rules use the same decision.
+
+**security-u18**
 
 ## Named gates
 
@@ -228,6 +246,8 @@ export(): string { ... }
 - Data can name a gate but never run code.
 - An unknown gate fails at start (`leyyo.security.gate.unknown`); a closed one is
   `GateClosedError` (403) with its name.
+
+**security-u19**
 
 ## Policies on the records a handler returns
 
@@ -260,9 +280,14 @@ list(): Order[] { ... }
 
 **What it brings.**
 
-- A `{ items, pagination }` answer keeps its pagination as the handler gave it, and the docs say
-  plainly that `total` counts before the policy; where it must be right, `@AuthorizeQuery` below.
+- `@Authorize` checks after the handler, so it is refused at start on a route that writes (a
+  `POST`, a mutation, a message): the write would commit before the 403. `@AuthorizeRecord`
+  below checks the record first.
+- A `{ items, pagination }` answer says `more` instead of `total`, which would count the records
+  the caller may not see; where an exact `total` is needed, `@AuthorizeQuery` below.
 - A `@Policy` class has its own stereotype (`policy`), so it is told apart from services.
+
+**security-u20**
 
 ## Record rules as query filters
 
@@ -279,7 +304,7 @@ modelled by each team.
 `@AuthorizeQuery('see')` filters lists and reports in the query; `@AuthorizeRecord('update')`
 makes hidden records not found for reads and writes, and refuses storing a record where the
 caller could not see it. `recordAccess.conditions(action, cls)` builds the conditions from the
-subject the product gives once (`recordAccess.useSubject(...)`); `@leyyo/security-entity`
+subject the provider gives (`recordSubject`); `@leyyo/security-entity`
 (leyyo/entity-mono) applies them to the repositories.
 
 **What it brings.**
@@ -288,6 +313,8 @@ subject the product gives once (`recordAccess.useSubject(...)`); `@leyyo/securit
 - The markers are guarded on writes: changing one needs `set-marker`, an insert takes the caller
   as owner.
 - A route with these decorators but no subject source or applier fails at start.
+
+**security-u21**
 
 ## Field access in both directions
 
@@ -299,8 +326,8 @@ by hand. CASL's `permittedFieldsOf` lists fields, and applying it to both sides 
 code.
 
 **What Leyyo offers.** `@CanView`, `@CanSet`, `@CanUpdate`, `@CanClear` and their `@Deny*`
-counterparts on fields; `securityHooks.install()` makes `fieldGuard` of `@leyyo/core` answer from
-them.
+counterparts on fields; the attached security provider makes `fieldGuard` of `@leyyo/core` answer
+from them.
 
 ```ts
 class Employee {
@@ -319,8 +346,10 @@ class Employee {
 - Only a caller's call is checked; jobs and events of other services write as the system.
 - The write check reaches into nested DTOs (2026-11-20): a mechanic's pay inside a shop's
   `team` is as protected as a top-level field, named `team.1.pay` in the error.
-- `@Facet('salary')` lets data decide a field instead of rules in code (`facetResolution.use`),
-  closed when no resolver is set; the `@Deny*` rules still win.
+- `@Facet('salary')` lets data decide a field instead of rules in code (`facet` of the
+  provider), closed by default; the `@Deny*` rules still win.
+
+**security-u22**
 
 ## Conflicting decorators fail at start
 
@@ -339,6 +368,8 @@ decides silently.
 - Contradictory security metadata is a start-up error with both names, never a production
   surprise.
 
+**security-u23**
+
 ## Basic and API keys for tools and partners
 
 **Situation.** Internal tools use Basic authentication; partners call with an API key.
@@ -355,18 +386,40 @@ never kept or logged; `?apiKey=` is off by default and warned about when turned 
 
 - The same rules (permissions, claims, field access) whatever the scheme.
 
-## A `security` provider area (planned, todo [4])
+**security-u24**
 
-**Situation.** Today each scheme package has its own `install()`, and `@Authenticate` can take a
-`setCallback`. A product (an IAM) wants to set its security once, in one place.
+## One security provider
 
-**What Leyyo plans.** A `security` provider area, decided on 2026-11-11: `SecurityProvider` /
-`SecuritySetup` with one hook method per decorator, a JWT provider a product's provider extends,
-attached with `.security({ defaultSchemes })`, replacing `setCallback` and the per-package
-`install()`.
+**Situation.** A product (an IAM) answers who the caller is, what it is granted, which records and
+fields it reaches. It wants to set that once, in one place, and an application must not be able to
+replace one answer by accident.
 
-**What it brings.** Security set up like every other Leyyo area (`.attach()`), and one class a
-product overrides instead of several callbacks.
+**In NestJS.** Each guard is a class of its own (`AuthGuard`, a roles guard, a CASL guard); a
+product ships several guards and providers, and the application registers each one
+(`APP_GUARD`, module imports). Nothing checks at start that a decorator has its guard.
+
+**What Leyyo offers.** The `security` provider area (2026-11-22): `SecurityProvider` answers every
+security decorator that needs code, one method per decorator (`loadPermissions`, `hasPermission`,
+`recordSubject`, ...). `JwtSecurityProvider` adds the `jwt` scheme; a product's provider extends it
+and overrides the answers of its IAM; the application attaches it like every other provider:
+
+```ts
+AcmeSecurityProvider.create()
+  .acme({ url: IAM_URL })
+  .jwt({ issuers: [ISSUER], audiences: ['orders'] })
+  .security({ defaultSchemes: ['jwt'] })
+  .attach();
+```
+
+**What it brings.**
+
+- Security set up like every other Leyyo area (`.attach()`, `provider.report()`), one class a
+  product overrides instead of several callbacks.
+- A decorator whose answer has no default (`@LoadPermissions`, `@LoadSubject`, `@AuthorizeQuery`,
+  `@RequireBoundToken`) fails at start when the provider does not answer it.
+- The callbacks of the decorators are fixed: an application cannot replace one by `setCallback`.
+
+**security-u25**
 
 ## Passport strategies and claims mappers (planned, todo [5])
 
@@ -379,14 +432,20 @@ provider's claims is the team's code.
 **What Leyyo plans.** Passport strategies by name for federated sign-in, and a claims mapper per
 identity provider that fills roles, permissions and groups for IAM.
 
+**security-u26**
+
 ## `@ApiKey` per route (planned, todo [6])
 
 **What Leyyo plans.** Where the key is read (`{ in: 'header' | 'query' | 'cookie', name }`) as an
 option of the route, feeding the OpenAPI security scheme of doc-mono as well, so it is never
 written by hand in the document.
 
+**security-u27**
+
 ## Basic only over TLS (planned, todo [7])
 
 **What Leyyo plans.** A Basic request that did not come over TLS is refused, judged by the
 trusted `Forwarded` / `X-Forwarded-Proto` of the core (TLS ends at the ingress); a developer
 machine gets only a warning. A password in clear on the wire is never accepted by mistake.
+
+**security-u28**

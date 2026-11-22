@@ -1,5 +1,6 @@
 import './guard.ts';
 import './literals.ts';
+import './area.ts';
 
 export {
   Authenticate,
@@ -45,7 +46,14 @@ export {
   type FieldAccessRule,
 } from './field-access.ts';
 export { FieldAccessDeniedError } from './errors/field-access-denied.error.ts';
-export { securityHooks, type SecurityHooks } from './hooks.ts';
+export {
+  SecurityProvider,
+  SecuritySetup,
+  type CallerGrants,
+  type SecurityOptions,
+  type SecuritySetupOptions,
+} from './security-provider.ts';
+export { PlainSecurityProvider } from './plain-security-provider.ts';
 export { AllowClaim, CheckClaim, DenyClaim, RequireClaim, SkipClaim } from './claims.ts';
 export { ClaimDeniedError } from './errors/claim-denied.error.ts';
 export { ClaimRequiredError } from './errors/claim-required.error.ts';
@@ -54,13 +62,11 @@ export {
   facetResolution,
   type FacetQuestion,
   type FacetResolution,
-  type FacetResolver,
 } from './facet-resolution.ts';
 export {
   permissionEvaluation,
   Resource,
   type PermissionEvaluation,
-  type PermissionEvaluator,
   type PermissionScope,
 } from './permission-evaluation.ts';
 export { SecurityConfig } from './config/security.config.ts';
@@ -89,8 +95,9 @@ export { DelegationDeniedError } from './errors/delegation-denied.error.ts';
 export { MachineTokenDeniedError } from './errors/machine-token-denied.error.ts';
 export { TokenNotBoundError } from './errors/token-not-bound.error.ts';
 export { UserTokenDeniedError } from './errors/user-token-denied.error.ts';
-export { authSchemes, type AuthScheme, type AuthSchemes } from './auth-schemes.ts';
+export type { AuthScheme } from './auth-schemes.ts';
 export { CredentialsInvalidError } from './errors/credentials-invalid.error.ts';
+export { secretMatcher, type SecretMatcher } from './secret-matcher.ts';
 export { MultipleCredentialsError } from './errors/multiple-credentials.error.ts';
 export {
   Gate,
@@ -125,5 +132,4 @@ export {
   type RecordQuestion,
   type RecordRead,
   type RecordSubject,
-  type RecordSubjectSource,
 } from './record-access.ts';

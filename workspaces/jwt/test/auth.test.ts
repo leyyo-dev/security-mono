@@ -25,7 +25,9 @@ import {
   JwtAuthConfig,
   KeySetUnavailableError,
   jose,
-  jwtAuth,
+  JwtSecurityProvider,
+  JwtSecuritySetup,
+  type JwtSecuritySetupOptions,
   TokenExpiredError,
   TokenInvalidError,
   TokenRevokedError,
@@ -95,7 +97,13 @@ async function authenticate(
   });
 }
 
-jwtAuth.install();
+/** Attaches a JWT security provider, in place of the one attached before. */
+function attachJwt(): JwtSecurityProvider {
+  provider.$testClear('security');
+  return JwtSecurityProvider.create().attach();
+}
+
+let jwtAuth = attachJwt();
 
 // The key set is fetched through the http-client provider the application attaches.
 beforeAll(() => {
@@ -108,12 +116,11 @@ afterAll(() => {
 
 afterEach(() => {
   config.$testReset();
-  jwtAuth.settings.$testReset();
-  jwtAuth.$testReset();
+  jwtAuth = attachJwt();
 });
 
-describe('[1.1] jwtAuth.tokenOf', () => {
-  test('[1.1.1] takes the token of the scheme, in any case', () => {
+describe('JwtSecurityProvider.tokenOf', () => {
+  test('[security-t136] takes the token of the scheme, in any case', () => {
     assert.equal(jwtAuth.tokenOf('Bearer abc'), 'abc');
     assert.equal(jwtAuth.tokenOf('bearer  abc '), 'abc');
     assert.equal(jwtAuth.tokenOf('Basic abc'), undefined);
@@ -122,19 +129,19 @@ describe('[1.1] jwtAuth.tokenOf', () => {
   });
 });
 
-describe('[1.2] jwtAuth.verify with a secret', () => {
-  test('[1.2.1] gives the claims of a valid token', async () => {
+describe('JwtSecurityProvider.verify with a secret', () => {
+  test('[security-t137] gives the claims of a valid token', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     assert.equal((await jwtAuth.verify(await hs256({ sub: 'u1' }))).sub, 'u1');
   });
 
-  test('[1.2.2] an expired token is a TokenExpiredError', async () => {
+  test('[security-t138] an expired token is a TokenExpiredError', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET, clockToleranceSeconds: 0 });
     const token = await hs256({ sub: 'u1', exp: Math.floor(Date.now() / 1000) - 60 });
     await assert.rejects(jwtAuth.verify(token), TokenExpiredError);
   });
 
-  test('[1.2.3] a wrong signature, issuer, audience or client is a TokenInvalidError', async () => {
+  test('[security-t139] a wrong signature, issuer, audience or client is a TokenInvalidError', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: 'another-secret-of-at-least-32-bytes!!' });
     await assert.rejects(jwtAuth.verify(await hs256({ sub: 'u1' })), TokenInvalidError);
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
@@ -148,14 +155,14 @@ describe('[1.2] jwtAuth.verify with a secret', () => {
     assert.equal((await jwtAuth.verify(await hs256({ client_id: 'web' })))['client_id'], 'web');
   });
 
-  test('[1.2.4] without a key it is a developer error', async () => {
+  test('[security-t140] without a key it is a developer error', async () => {
     await assert.rejects(jwtAuth.verify('x.y.z'), (e: unknown) => {
       assert.ok(((e) => e instanceof DeveloperError && e.code === 'leyyo.security.jwt.no-key')(e));
       return true;
     });
   });
 
-  test('[1.2.5] takes its settings from SECURITY_JWT_*', async () => {
+  test('[security-t141] takes its settings from SECURITY_JWT_*', async () => {
     config.load({
       sources: [
         envSource({
@@ -172,7 +179,7 @@ describe('[1.2] jwtAuth.verify with a secret', () => {
   });
 });
 
-describe('[1.3] jwtAuth.verify with a key set', () => {
+describe('JwtSecurityProvider.verify with a key set', () => {
   let jwk: jose.JWK;
   let privateKey: CryptoKey;
   const server = vitestKit.useHttpServer(() => ({ body: { keys: [jwk] } }));
@@ -183,7 +190,7 @@ describe('[1.3] jwtAuth.verify with a key set', () => {
     jwk = { ...(await jose.exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256' };
   });
 
-  test('[1.3.1] verifies a token signed by a key of the set', async () => {
+  test('[security-t142] verifies a token signed by a key of the set', async () => {
     jwtAuth.settings.configure({
       ...TRUST,
       jwksUrl: `${server().url}/jwks`,
@@ -196,7 +203,7 @@ describe('[1.3] jwtAuth.verify with a key set', () => {
     assert.equal((await jwtAuth.verify(token)).sub, 'u2');
   });
 
-  test('[1.3.2] an unreachable key set is a ServiceUnavailableError; a malformed URL a developer error', async () => {
+  test('[security-t143] an unreachable key set is a ServiceUnavailableError; a malformed URL a developer error', async () => {
     jwtAuth.settings.configure({
       ...TRUST,
       jwksUrl: 'http://127.0.0.1:1/jwks',
@@ -215,7 +222,7 @@ describe('[1.3] jwtAuth.verify with a key set', () => {
     });
   });
 
-  test('[1.3.3] without an http-client provider the key set is a developer error, not a 503', async () => {
+  test('[security-t144] without an http-client provider the key set is a developer error, not a 503', async () => {
     provider.$testClear('http-client');
     onTestFinished(() => {
       FetchProvider.create().attach();
@@ -237,8 +244,8 @@ describe('[1.3] jwtAuth.verify with a key set', () => {
   });
 });
 
-describe('[1.4] @Authenticate', () => {
-  test('[1.4.1] a verified token writes the claims, the scheme, the token and the caller', async () => {
+describe('@Authenticate', () => {
+  test('[security-t145] a verified token writes the claims, the scheme, the token and the caller', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     const token = await hs256({ sub: 'u1', azp: 'web', sid: 's1', groups: ['sales', 'hr'] });
     const result = await authenticate({ headers: { authorization: `Bearer ${token}` } });
@@ -254,7 +261,7 @@ describe('[1.4] @Authenticate', () => {
     assert.equal(result.claims?.['sub'], 'u1');
   });
 
-  test('[1.4.2] without the header, or with it off, the answer is no', async () => {
+  test('[security-t146] without the header, or with it off, the answer is no', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     assert.equal((await authenticate({})).ok, false);
     const token = await hs256({ sub: 'u1' });
@@ -262,7 +269,7 @@ describe('[1.4] @Authenticate', () => {
     assert.equal((await authenticate({ headers: { authorization: `Bearer ${token}` } })).ok, false);
   });
 
-  test('[1.4.3] never takes the token from the query, only from the header', async () => {
+  test('[security-t147] never takes the token from the query, only from the header', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     const value = `Bearer ${await hs256({ sub: 'u1' })}`;
     assert.equal((await authenticate({ query: { '--authorization': value } })).ok, false);
@@ -271,7 +278,7 @@ describe('[1.4] @Authenticate', () => {
     assert.equal((await authenticate({ headers: { 'api-token': value } })).ok, true);
   });
 
-  test('[1.4.4] a token that cannot be accepted fails the call with its error', async () => {
+  test('[security-t148] a token that cannot be accepted fails the call with its error', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     await assert.rejects(
       authenticate({ headers: { authorization: 'Bearer not-a-token' } }),
@@ -279,11 +286,11 @@ describe('[1.4] @Authenticate', () => {
     );
   });
 
-  test('[1.4.5] the user id is personal data', () => {
+  test('[security-t149] the user id is personal data', () => {
     assert.equal(caller.fields.find((f) => f.name === 'userId')?.rule.pii, true);
   });
 
-  test('[1.4.6] the act claim names the actor; without one or malformed there is none', async () => {
+  test('[security-t150] the act claim names the actor; without one or malformed there is none', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     const acting = await hs256({ sub: 'u1', azp: 'web', act: { sub: 'support-7' } });
     assert.equal(
@@ -300,7 +307,7 @@ describe('[1.4] @Authenticate', () => {
     assert.equal(caller.fields.find((f) => f.name === 'actorId')?.rule.pii, true);
   });
 
-  test('[1.4.7] the groups of the token are written only when their claim is named', async () => {
+  test('[security-t151] the groups of the token are written only when their claim is named', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET, groupsClaim: 'groups' });
     const token = await hs256({ sub: 'u1', groups: ['sales', 'hr'] });
     testMatch.same((await authenticate({ headers: { authorization: `Bearer ${token}` } })).groups, [
@@ -309,7 +316,7 @@ describe('[1.4] @Authenticate', () => {
     ]);
   });
 
-  test('[1.4.8] a WebSocket message is authenticated from the upgrade header, never the query', async () => {
+  test('[security-t152] a WebSocket message is authenticated from the upgrade header, never the query', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     const token = await hs256({ sub: 'u1' });
     const header = await authenticate({ headers: { authorization: `Bearer ${token}` } }, 'ws');
@@ -318,7 +325,7 @@ describe('[1.4] @Authenticate', () => {
     assert.equal((await authenticate({ query }, 'ws')).ok, false);
   });
 
-  test('[1.4.10] a gRPC call and a broker message are authenticated from their metadata and headers', async () => {
+  test('[security-t153] a gRPC call and a broker message are authenticated from their metadata and headers', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     const headers = { authorization: `Bearer ${await hs256({ sub: 'u1' })}` };
     for (const kind of ['grpc', 'event']) {
@@ -326,7 +333,7 @@ describe('[1.4] @Authenticate', () => {
     }
   });
 
-  test('[1.4.9] a token that expired while the connection is open fails the next message', async () => {
+  test('[security-t154] a token that expired while the connection is open fails the next message', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET, clockToleranceSeconds: 0 });
     const token = await hs256({ sub: 'u1', exp: Math.floor(Date.now() / 1000) - 1 });
     await assert.rejects(
@@ -336,10 +343,10 @@ describe('[1.4] @Authenticate', () => {
   });
 });
 
-describe('[1.5] always-on token checks', () => {
+describe('always-on token checks', () => {
   const key = new TextEncoder().encode(SECRET);
 
-  test('[1.5.1] the type, a required exp, a future iat and an unknown crit fail', async () => {
+  test('[security-t155] the type, a required exp, a future iat and an unknown crit fail', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
     const idToken = await new jose.SignJWT({ sub: 'u1', iss: ISS, aud: AUD })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
@@ -368,7 +375,7 @@ describe('[1.5] always-on token checks', () => {
     await assert.rejects(jwtAuth.verify(crit), TokenInvalidError);
   });
 
-  test('[1.5.2] an empty type list accepts any type', async () => {
+  test('[security-t156] an empty type list accepts any type', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET, types: [] });
     const idToken = await new jose.SignJWT({ sub: 'u1', iss: ISS, aud: AUD })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
@@ -377,12 +384,27 @@ describe('[1.5] always-on token checks', () => {
     assert.equal((await jwtAuth.verify(idToken)).sub, 'u1');
   });
 
-  test('[1.5.3] a revoked session or token fails; the revocation is set once', async () => {
-    jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
-    jwtAuth.useRevocation({
-      isSessionRevoked: (sid) => sid === 's-old',
-      isTokenRevoked: (jti) => Promise.resolve(jti === 't-old'),
-    });
+  test('[security-t157] a revoked session or token fails: a provider built on it answers', async () => {
+    class RevokingProvider extends JwtSecurityProvider {
+      static override create(name?: string): JwtSecuritySetup<RevokingProvider> {
+        return new JwtSecuritySetup(
+          name,
+          (o: Readonly<JwtSecuritySetupOptions>, n: string | undefined) =>
+            new RevokingProvider(n, o, 'revoking'),
+        );
+      }
+      override isSessionRevoked(sid: string): boolean {
+        return sid === 's-old';
+      }
+      override isTokenRevoked(jti: string): Promise<boolean> {
+        return Promise.resolve(jti === 't-old');
+      }
+    }
+    provider.$testClear('security');
+    jwtAuth = RevokingProvider.create()
+      .jwt({ ...TRUST, secret: SECRET })
+      .attach();
+    assert.equal(jwtAuth.tech, 'revoking');
     assert.equal(
       (await jwtAuth.verify(await hs256({ sub: 'u1', sid: 's1', jti: 't1' }))).sub,
       'u1',
@@ -397,16 +419,10 @@ describe('[1.5] always-on token checks', () => {
       jwtAuth.verify(await hs256({ sub: 'u1', jti: 't-old' })),
       TokenRevokedError,
     );
-    assert.throws(
-      () => {
-        jwtAuth.useRevocation({});
-      },
-      testMatch.error({ code: 'leyyo.security.jwt.revocation-set' }),
-    );
   });
 });
 
-describe('[1.6] the key set kept and refreshed', () => {
+describe('the key set kept and refreshed', () => {
   let jwk: jose.JWK;
   let privateKey: CryptoKey;
   let mode: 'ok' | 'status' | 'text' = 'ok';
@@ -441,7 +457,7 @@ describe('[1.6] the key set kept and refreshed', () => {
       .setExpirationTime('1h')
       .sign(privateKey);
 
-  test('[1.6.1] a key set answered with another status or no JSON is a ServiceUnavailableError', async () => {
+  test('[security-t158] a key set answered with another status or no JSON is a ServiceUnavailableError', async () => {
     mode = 'status';
     jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${server().url}/status` });
     await assert.rejects(jwtAuth.verify(await token()), ServiceUnavailableError);
@@ -450,7 +466,7 @@ describe('[1.6] the key set kept and refreshed', () => {
     await assert.rejects(jwtAuth.verify(await token()), ServiceUnavailableError);
   });
 
-  test('[1.6.2] while a refresh fails the last good set is used, and failed refreshes back off', async () => {
+  test('[security-t159] while a refresh fails the last good set is used, and failed refreshes back off', async () => {
     jwtAuth.settings.configure({
       ...TRUST,
       jwksUrl: `${server().url}/stale`,
@@ -467,7 +483,7 @@ describe('[1.6] the key set kept and refreshed', () => {
     assert.equal(hits, 2);
   });
 
-  test('[1.6.3] only one fetch runs at a time; past the stale period it is a ServiceUnavailableError', async () => {
+  test('[security-t160] only one fetch runs at a time; past the stale period it is a ServiceUnavailableError', async () => {
     mode = 'status';
     jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${server().url}/flight` });
     const tokens = await Promise.all([token(), token(), token()]);
@@ -490,7 +506,7 @@ describe('[1.6] the key set kept and refreshed', () => {
     await testTool.settle(5);
     await assert.rejects(jwtAuth.verify(await token()), ServiceUnavailableError);
   });
-  test('[1.6.4] a new kid while the key set cannot be fetched is a KeySetUnavailableError (503), not 401', async () => {
+  test('[security-t161] a new kid while the key set cannot be fetched is a KeySetUnavailableError (503), not 401', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -517,7 +533,7 @@ describe('[1.6] the key set kept and refreshed', () => {
     assert.equal((await jwtAuth.verify(await newToken())).sub, 'u4');
   });
 
-  test('[1.6.5] without SECURITY_JWT_ALGORITHMS a key set takes the asymmetric algorithms, never an HMAC', async () => {
+  test('[security-t162] without SECURITY_JWT_ALGORITHMS a key set takes the asymmetric algorithms, never an HMAC', async () => {
     const pair = await jose.generateKeyPair('PS256');
     // A key without `alg`: the algorithms of the settings decide.
     more = [{ ...(await jose.exportJWK(pair.publicKey)), kid: 'p1' }];
@@ -539,8 +555,8 @@ describe('[1.6] the key set kept and refreshed', () => {
   });
 });
 
-describe('[1.7] required trust settings', () => {
-  test('[1.7.1] without an issuer or an audience it is a ConfigValueError naming the key', async () => {
+describe('required trust settings', () => {
+  test('[security-t163] without an issuer or an audience it is a ConfigValueError naming the key', async () => {
     jwtAuth.settings.configure({ secret: SECRET, audiences: [AUD] });
     await assert.rejects(jwtAuth.verify(await hs256({ sub: 'u1' })), (e: unknown) => {
       assert.ok(
@@ -557,7 +573,7 @@ describe('[1.7] required trust settings', () => {
     });
   });
 
-  test('[1.7.2] a local run may leave them empty', async () => {
+  test('[security-t164] a local run may leave them empty', async () => {
     config.load({
       sources: [envSource({ env: { IS_LOCAL: 'true', SECURITY_JWT_SECRET: SECRET } })],
     });
@@ -567,7 +583,7 @@ describe('[1.7] required trust settings', () => {
     );
   });
 
-  test('[1.7.3] a secret shorter than 32 bytes is a ConfigValueError', async () => {
+  test('[security-t165] a secret shorter than 32 bytes is a ConfigValueError', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: 'short-secret' });
     await assert.rejects(jwtAuth.verify(await hs256({ sub: 'u1' })), (e: unknown) => {
       assert.ok(

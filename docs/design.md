@@ -1,0 +1,107 @@
+# Design
+
+Why the security packages are built as they are. The use cases are `docs/use-cases.md`; the open
+work is in `docs/todo.md` of leyyo/common-mono (`## security`).
+
+## The `security` provider area
+
+Decided on 2026-11-11 (one handler instead of a callback per decorator) and built on 2026-11-22
+(security-4). It follows the leyyo `prv` rule like every other pluggable integration.
+
+| Part                     | Where                     | What                                                                           |
+| ------------------------ | ------------------------- | ------------------------------------------------------------------------------ |
+| area `security`          | `@leyyo/security`         | defined with `provider.defineArea`; one provider (`multiple: false`)           |
+| `SecurityProvider`       | `@leyyo/security`         | the abstract provider: one method per decorator that needs code                |
+| `SecuritySetup`          | `@leyyo/security`         | the setup class; area method `.security({ defaultSchemes, schemes })`          |
+| `PlainSecurityProvider`  | `@leyyo/security`         | tech `plain`: no scheme of its own, only those of `.security({ schemes })`     |
+| `JwtSecurityProvider`    | `@leyyo/security-jwt`     | tech `jwt`, `native` jose: the `jwt` scheme; `.jwt(...)` of `JwtSecuritySetup` |
+| `basicAuth.scheme(...)`  | `@leyyo/security-basic`   | a scheme given to a provider, not a provider of its own                        |
+| `apiKeyAuth.scheme(...)` | `@leyyo/security-api-key` | the same for API keys                                                          |
+
+### One method per decorator
+
+Every decorator `@X` that needs code has exactly one method `x` (camelCase of its name), with the
+decorator's values as arguments: `loadPermissions`, `loadSubject`, `hasPermission`,
+`denyPermission`, `hasRole`, `denyRole`, `hasGroup`, `denyGroup`, `facet`, `recordSubject`,
+`verifyBinding`. Three lists are not one decorator each: `schemes()` (the schemes `@Authenticate`
+chooses from), `gates()` (gates of the provider next to the `@GateHandler` methods) and
+`isMachine(claims)` (`@AllowM2m`, `@RequireM2m`).
+
+- The `has`/`deny` methods answer whether the caller holds the names; the decorator turns it into
+  pass or refuse, and lets an accepted machine pass the `has` rules (`@AllowM2m`). A `deny` method
+  asks its `has` method by default, so a product overrides one method to change both.
+- The defaults are the comparisons of names Leyyo always had (`PERMISSIONS`, `ROLES`, `GROUPS`).
+  The engines (`permissionEvaluation`, `fieldAccess`, `tokenChecks`) use them also without a
+  provider, so the field rules work in a service that attached none.
+- Four methods have no default: `loadPermissions`, `loadSubject`, `recordSubject`,
+  `verifyBinding`. When their decorator is used and the provider does not override them, the start
+  fails (`leyyo.security.provider.missing-hook`); `securityArea.answers` tells by comparing the
+  method with the one of `SecurityProvider.prototype`.
+- `loadPermissions` answers `{ permissions, roles, groups }` or `false`; the decorator writes the
+  lists it is given. It never writes the context itself, so the answer can be cached and tested as
+  a value (the signature part of security-3; `@LoadPermissions` stays a check, not an enricher).
+
+### What it replaced
+
+| Before                                                    | Now                                                                     |
+| --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `securityHooks.install()`                                 | attaching a provider (`onAttach` fills `fieldGuard`, `permissionCheck`) |
+| `jwtAuth.install()`, `jwtAuth.settings`, `jwtAuth.verify` | `JwtSecurityProvider.create().jwt(...)`, `settings`, `verify`           |
+| `jwtAuth.useRevocation(...)`                              | overriding `isSessionRevoked`, `isTokenRevoked`                         |
+| `basicAuth.install(verify)`, `apiKeyAuth.install(verify)` | `.security({ schemes: { basic: basicAuth.scheme(verify) } })`           |
+| `authSchemes.register`, `authSchemes.useDefaults`         | `.security({ schemes, defaultSchemes })`; `authSchemes` is internal     |
+| `registry.get(LoadPermissions).setCallback(...)`          | `loadPermissions`                                                       |
+| `registry.get(LoadSubject).setCallback(...)`              | `loadSubject`                                                           |
+| `permissionEvaluation.use(...)`                           | `hasPermission`, `denyPermission`                                       |
+| `facetResolution.use(...)`                                | `facet`                                                                 |
+| `recordAccess.useSubject(...)`                            | `recordSubject`                                                         |
+| `tokenChecks.useMachineTest`, `useBindingVerifier`        | `isMachine`, `verifyBinding`                                            |
+
+`recordAccess.useApplier` stays: it is the mark of the store's package (`@leyyo/security-entity`)
+that applies the conditions, not an answer of the security provider. `gates.register` and
+`@GateHandler` stay for the application's own gates.
+
+### Fixed callbacks
+
+The security middleware is defined with `callback`, not `defaultCallback`, so `setCallback` is
+refused (`leyyo.core.middleware.callback-set`). The provider is the one way to plug in an answer;
+two places that set security can never fight, and a decorator never runs a callback the provider
+does not know about.
+
+### Customizing by inheritance only
+
+A product's provider extends `JwtSecurityProvider` (and its setup `JwtSecuritySetup`, for its own
+method such as `.acme({ url })`). An application that changes one answer extends the provider in
+the same way, about eight lines with `static create`. There is no `.security({ hooks })` option:
+one way keeps the start checks exact (the overridden methods are the answers) and keeps a product's
+answers from being half replaced by an application (the user, 2026-11-22, P3).
+
+`JwtSecurityProvider`'s constructor takes `(name, options, tech = 'jwt')`, so a provider built on
+it names its own technology (`acme`) while `provider.get(JwtSecurityProvider)` still finds it.
+
+### The `.jwt(...)` options
+
+`prv.2.3` asks the technology method to take the library's own options. jose has no options
+object of its own beyond those of `jwtVerify`, which Leyyo owns entirely (issuers, audiences,
+algorithms, the clock tolerance, the types). So `.jwt(...)` takes the settings of the `jwt`
+scheme (`Partial<JwtAuthConfig>`), over `SECURITY_JWT_*`; code wins, as `jwtAuth.settings` did.
+
+### Start checks
+
+| Check                                                                                                                 | Error                                  |
+| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `@Authenticate` used (class, method, pipeline), no provider                                                           | `leyyo.security.provider.none`         |
+| a scheme name, or a default scheme in use, the provider lacks                                                         | `leyyo.security.auth.unknown-scheme`   |
+| a scheme name given by the provider and by `.security()`                                                              | `leyyo.security.auth.scheme-set`       |
+| `@LoadPermissions`, `@LoadSubject`, `@AuthorizeQuery` / `@AuthorizeRecord`, `@RequireBoundToken` without their method | `leyyo.security.provider.missing-hook` |
+| a gate of the provider registered by the application too                                                              | `leyyo.security.gate.gate-set`         |
+
+Without a provider at all and no security decorator in use, nothing fails: leyyo/core warns once
+at start (`leyyo.core.security.none`, "no security layer").
+
+### The hooks of leyyo/core
+
+`onAttach` of the area fills `fieldGuard` and `permissionCheck` once; they ask the attached
+provider on every call, so a provider attached again in a test finds them filled. The decorators
+and engines read the provider with `provider.find(SecurityProvider)` when they run, never a copy
+made at attach.

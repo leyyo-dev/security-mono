@@ -1,7 +1,7 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { AUTH_CLAIMS, registry } from '@leyyo/core';
+import { AUTH_CLAIMS, Output, type HandlerContext } from '@leyyo/core';
 import {
   Authenticate,
   AuthorizeQuery,
@@ -14,14 +14,15 @@ import {
   type RecordQuestion,
   type RecordSubject,
 } from '@leyyo/security';
-import { httpFixture, invokeHandler } from './support.ts';
+import { attachSecurity, httpFixture, invokeHandler } from './support.ts';
 
 const { Api, Get } = httpFixture('record-access-test');
 
-registry.get(Authenticate).setCallback((ctx) => {
+const authenticate = (ctx: HandlerContext): boolean => {
   ctx.set(AUTH_CLAIMS, { sub: 'u1' });
   return true;
-});
+};
+attachSecurity({ authenticate });
 
 class Voucher {
   @Owner() createdBy!: string;
@@ -40,12 +41,14 @@ class Plain {
 class VoucherApi {
   @Get('/vouchers')
   @AuthorizeQuery('see')
+  @Output('string')
   list(): string {
     return `${recordAccess.actionOf('query') ?? '-'}/${recordAccess.actionOf('record') ?? '-'}`;
   }
 
   @Get('/vouchers/:id')
   @AuthorizeRecord('update')
+  @Output('string')
   one(): string {
     return `${recordAccess.actionOf('query') ?? '-'}/${recordAccess.actionOf('record') ?? '-'}`;
   }
@@ -59,14 +62,18 @@ let subject: RecordSubject | 'all' | 'none' = {};
 const asked: RecordQuestion[] = [];
 
 function useSubject(): void {
-  recordAccess.useSubject((q) => {
-    asked.push(q);
-    return subject;
+  attachSecurity({
+    authenticate,
+    recordSubject: (q) => {
+      asked.push(q);
+      return subject;
+    },
   });
 }
 
 afterEach(() => {
   recordAccess.$testReset();
+  attachSecurity({ authenticate });
   asked.length = 0;
   subject = {};
 });
@@ -75,8 +82,8 @@ const notIn = (path: string, values: string[]) => ({
   or: [[{ path, op: 'undefined' }], [{ path, op: 'not-intersects', values }]],
 });
 
-describe('[14.1] record conditions', () => {
-  test('[14.1.1] the owner, or open and not denied; the classification and the boundaries', async () => {
+describe('record conditions', () => {
+  test('[security-t89] the owner, or open and not denied; the classification and the boundaries', async () => {
     useSubject();
     subject = {
       user: 'u1',
@@ -125,7 +132,7 @@ describe('[14.1] record conditions', () => {
     assert.equal(asked[0]?.markers.owner, 'createdBy');
   });
 
-  test('[14.1.2] without a user or tokens only the open records; one term is no OR', async () => {
+  test('[security-t90] without a user or tokens only the open records; one term is no OR', async () => {
     useSubject();
     subject = { boundaries: [{ location: ['l1'], region: ['r1'] }] };
     testMatch.same(await recordAccess.conditions('see', Voucher), [
@@ -139,7 +146,7 @@ describe('[14.1] record conditions', () => {
     ]);
   });
 
-  test('[14.1.3] none, all, no classification, no term', async () => {
+  test('[security-t91] none, all, no classification, no term', async () => {
     useSubject();
     subject = 'none';
     assert.equal(await recordAccess.conditions('see', Voucher), 'none');
@@ -156,23 +163,19 @@ describe('[14.1] record conditions', () => {
     assert.equal((await recordAccess.conditions('see', Voucher))?.length, 1);
   });
 
-  test('[14.1.4] a subject source is needed, set once', async () => {
+  test('[security-t92] the security provider must answer the subject', async () => {
     await assert.rejects(
       recordAccess.conditions('see', Voucher),
       testMatch.error({
-        code: 'leyyo.security.record.no-subject',
+        code: 'leyyo.security.provider.missing-hook',
       }),
     );
     useSubject();
-    assert.throws(
-      () => {
-        useSubject();
-      },
-      testMatch.error({ code: 'leyyo.security.record.subject-set' }),
-    );
+    subject = 'all';
+    assert.equal(await recordAccess.conditions('see', Voucher), undefined);
   });
 
-  test('[14.1.5] a class without markers is still ruled: the subject source and the ACL tokens', async () => {
+  test('[security-t93] a class without markers is still ruled: the subject source and the ACL tokens', async () => {
     useSubject();
     subject = 'none';
     assert.equal(await recordAccess.conditions('see', Plain), 'none');
@@ -196,19 +199,19 @@ describe('[14.1] record conditions', () => {
   });
 });
 
-describe('[14.2] decorators', () => {
-  test('[14.2.1] the action of the call for lists and for one record', async () => {
+describe('decorators', () => {
+  test('[security-t94] the action of the call for lists and for one record', async () => {
     testMatch.like(await run('list'), { ok: true, body: 'see/-' });
     testMatch.like(await run('one'), { ok: true, body: '-/update' });
     assert.equal(recordAccess.actionOf('query'), undefined);
   });
 
-  test('[14.2.2] at start, a source and an applier are needed', () => {
+  test('[security-t95] at start, a source and an applier are needed', () => {
     assert.throws(
       () => {
         recordAccess.verify();
       },
-      testMatch.error({ code: 'leyyo.security.record.no-subject' }),
+      testMatch.error({ code: 'leyyo.security.provider.missing-hook' }),
     );
     useSubject();
     assert.throws(
@@ -221,7 +224,7 @@ describe('[14.2] decorators', () => {
     recordAccess.verify();
   });
 
-  test('[14.2.3] an action is needed', () => {
+  test('[security-t96] an action is needed', () => {
     assert.throws(
       () => AuthorizeQuery(' '),
       testMatch.error({ code: 'leyyo.security.record.no-action' }),

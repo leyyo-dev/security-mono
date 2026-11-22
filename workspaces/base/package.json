@@ -1,7 +1,7 @@
 {
   "name": "@leyyo/security",
-  "version": "2.0.11",
-  "description": "Security of the Leyyo platform for Node.js: the security area and its providers, authentication schemes and the JWT scheme",
+  "version": "2.0.12",
+  "description": "The security of a Leyyo service: the security decorators, record policies and field rules",
   "keywords": [
     "leyyo",
     "typescript",
@@ -52,9 +52,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.0"
+    "@leyyo/core": "^2.0.77"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.0"
+    "@leyyo/core": "^2.0.77"
   }
 }

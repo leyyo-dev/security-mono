@@ -33,13 +33,17 @@ Security of the Leyyo platform for Node.js: the security area and its providers,
 
 Workspaces (each versions on its own):
 
-- `workspaces/base`: `@leyyo/security`, the base package (`x-be-component`).
-- `workspaces/jwt`: `@leyyo/security-jwt`, the `jwt` scheme (`x-be-component`).
+- `workspaces/base`: `@leyyo/security`, the base package: the decorators, the `security` area,
+  `SecurityProvider`, `SecuritySetup` and `PlainSecurityProvider` (`x-be-component`).
+- `workspaces/jwt`: `@leyyo/security-jwt`, `JwtSecurityProvider` with the `jwt` scheme
+  (`x-be-component`).
 - `workspaces/basic`: `@leyyo/security-basic`, the `basic` scheme (`x-be-component`).
 - `workspaces/api-key`: `@leyyo/security-api-key`, the `api-key` scheme (`x-be-component`).
 
 `@leyyo/security-entity` (the record rules on the repositories of `@leyyo/entity`) lives in
 leyyo/entity-mono since 2026-11-16, under the same name.
+
+The design of the security area is `docs/design.md`; the use cases are `docs/use-cases.md`.
 
 ## Commands
 

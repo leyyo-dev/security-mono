@@ -9,9 +9,17 @@ import {
   GROUPS,
   ServiceUnavailableError,
   type HandlerContext,
+  type ProviderFactory,
 } from '@leyyo/core';
-import { authSchemes, claimTexts } from '@leyyo/security';
+import {
+  claimTexts,
+  SecurityProvider,
+  SecuritySetup,
+  type AuthScheme,
+  type SecuritySetupOptions,
+} from '@leyyo/security';
 import { caller, CallerSettings } from '@leyyo/caller';
+import * as jose from 'jose';
 import {
   errors,
   jwtVerify,
@@ -54,31 +62,103 @@ const KEY_SET_ALGORITHMS: readonly string[] = [
 /** The algorithms of a token signed with the secret when `SECURITY_JWT_ALGORITHMS` is empty. */
 const SECRET_ALGORITHMS: readonly string[] = ['HS256', 'HS384', 'HS512'];
 
-/** Asks whether a verified token was revoked; every method is optional. */
-export interface TokenRevocation {
-  /** Whether the session (`sid`) was ended, e.g. by a sign-out or an admin. */
-  isSessionRevoked?(sessionId: string): boolean | Promise<boolean>;
-  /** Whether the token (`jti`) was revoked or, for a single-use token, used already. */
-  isTokenRevoked?(tokenId: string): boolean | Promise<boolean>;
+/**
+ * The settings of the JWT scheme in code (`.jwt(...)`), over `SECURITY_JWT_*`: issuers, audiences,
+ * the key set or the secret, ... Code wins over the environment.
+ */
+export type JwtOptions = Partial<JwtAuthConfig>;
+
+/** The options a JWT security setup collects, by setup method. */
+export interface JwtSecuritySetupOptions extends SecuritySetupOptions {
+  readonly jwt?: JwtOptions;
 }
 
-/** Verifies the JWT of the caller as the callback of `@Authenticate` of `@leyyo/security`. */
-export interface JwtAuth {
-  /** Settings in code, over `SECURITY_JWT_*`. */
-  readonly settings: CallerSettings<JwtAuthConfig>;
+/**
+ * The setup of the JWT security provider: `.jwt(...)`, `.security(...)`, `.attach()`. The setup
+ * of a provider built on it (a product's) extends it.
+ */
+export class JwtSecuritySetup<
+  P extends JwtSecurityProvider = JwtSecurityProvider,
+  O extends JwtSecuritySetupOptions = JwtSecuritySetupOptions,
+> extends SecuritySetup<P, O> {
+  /** The settings of the JWT scheme, over `SECURITY_JWT_*`. */
+  jwt(options: JwtOptions): this {
+    return this.set('jwt', options);
+  }
+}
+
+/**
+ * The security provider with the `jwt` scheme (jose): `@Authenticate` verifies the caller's token
+ * (a key set of the identity provider or a shared secret, issuers, audiences, ...) and writes
+ * `AUTH_CLAIMS`, `AUTH_TOKEN`, `GROUPS` and `caller.userId`, `caller.clientId`,
+ * `caller.sessionId`, `caller.actorId`. Calls without the header get 401. The provider of a
+ * product extends it and answers the IAM questions (`loadPermissions`, ...):
+ * `JwtSecurityProvider.create().jwt({ issuers: [...] }).security({ defaultSchemes: ['jwt'] }).attach()`.
+ */
+export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
+  readonly native: typeof jose = jose;
+  /** The settings in effect: `SECURITY_JWT_*` with the options of `.jwt(...)` on top. */
+  readonly settings = new CallerSettings(JwtAuthConfig);
+  private readonly _keySets = new Map<string, JWTVerifyGetKey>();
+
+  /** The setup of the JWT security provider. */
+  static create(name?: string): JwtSecuritySetup {
+    const factory: ProviderFactory<JwtSecurityProvider, JwtSecuritySetupOptions> = (o, n) =>
+      new JwtSecurityProvider(n, o);
+    return new JwtSecuritySetup(name, factory);
+  }
+
   /**
-   * Registers the `jwt` scheme of `authSchemes`, once at startup, before handlers are compiled.
-   * Calls without the header get 401; a verified token writes `AUTH_CLAIMS`, `AUTH_TOKEN`,
-   * `GROUPS` and `caller.userId`, `caller.clientId`, `caller.sessionId`, `caller.actorId`.
-   * @throws {DeveloperError} `leyyo.security.auth.scheme-set` when `jwt` is registered.
+   * Takes the name and the options of the setup; a provider built on it passes its own
+   * technology (`super(name, options, 'acme')`).
    */
-  install(): void;
+  protected constructor(
+    name: string | undefined,
+    options: Readonly<JwtSecuritySetupOptions>,
+    tech = 'jwt',
+  ) {
+    super(tech, name, options.security);
+    if (options.jwt !== undefined) {
+      this.settings.configure(options.jwt);
+    }
+  }
+
+  /** The `jwt` scheme; a provider built on it adds its own with `{ ...super.schemes(), ... }`. */
+  override schemes(): Readonly<Record<string, AuthScheme>> {
+    return {
+      jwt: {
+        extract: (ctx) => this._extract(ctx),
+        verify: (token, ctx) => this._authenticate(token, ctx),
+      },
+    };
+  }
+
+  /**
+   * Whether the session (`sid`) of a verified token was ended, e.g. by a sign-out or an admin;
+   * `false` by default. A provider built on it overrides it (and should cache); a revoked one
+   * fails with `TokenRevokedError`. A token without `sid` is not asked.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the default revokes nothing; an override reads it
+  isSessionRevoked(_sessionId: string): boolean | Promise<boolean> {
+    return false;
+  }
+
+  /**
+   * Whether the token (`jti`) was revoked or, for a single-use token, used already; `false` by
+   * default. A token without `jti` is not asked.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the default revokes nothing; an override reads it
+  isTokenRevoked(_tokenId: string): boolean | Promise<boolean> {
+    return false;
+  }
+
   /**
    * The claims of a verified token.
    * Always on: a signature by a key of the key set (by `kid`, never `jku`, `x5u` or `x5c`) or the
    * secret, never `alg: none`, with an algorithm of `algorithms` (when empty: the asymmetric ones
-   * for a key set, `HS256`, `HS384`, `HS512` for the secret); `exp` required; `exp`, `nbf` and `iat` within the clock tolerance;
-   * the `typ` of `types`; unknown `crit` headers refused; the revocation when set.
+   * for a key set, `HS256`, `HS384`, `HS512` for the secret); `exp` required; `exp`, `nbf` and
+   * `iat` within the clock tolerance; the `typ` of `types`; unknown `crit` headers refused; the
+   * revocation (`isSessionRevoked`, `isTokenRevoked`).
    * @throws {TokenExpiredError} for an expired token.
    * @throws {TokenRevokedError} for a revoked session or token.
    * @throws {TokenInvalidError} for any other token that cannot be accepted.
@@ -92,34 +172,6 @@ export interface JwtAuth {
    * @see RFC 7515
    * @see RFC 7517
    */
-  verify(token: string): Promise<JWTPayload>;
-  /**
-   * Asks the revocation of every verified token, once at startup: a token whose `sid` or `jti`
-   * is revoked fails with `TokenRevokedError`. A token without the claim is not asked.
-   * @throws {DeveloperError} `leyyo.security.jwt.revocation-set` when one is set.
-   */
-  useRevocation(revocation: TokenRevocation): void;
-  /** Drops the revocation. Only for tests. */
-  $testReset(): void;
-  /**
-   * The token of an authorization header value (`Bearer <token>`), or `undefined`.
-   * @see RFC 6750
-   */
-  tokenOf(header: string | undefined): string | undefined;
-}
-
-class JwtAuthImpl implements JwtAuth {
-  readonly settings = new CallerSettings(JwtAuthConfig);
-  private readonly _keySets = new Map<string, JWTVerifyGetKey>();
-  private _revocation: TokenRevocation | undefined;
-
-  install(): void {
-    authSchemes.register('jwt', {
-      extract: (ctx) => this._extract(ctx),
-      verify: (token, ctx) => this._authenticate(token, ctx),
-    });
-  }
-
   async verify(token: string): Promise<JWTPayload> {
     const settings = this._required();
     let payload: JWTPayload;
@@ -167,24 +219,10 @@ class JwtAuthImpl implements JwtAuth {
     return payload;
   }
 
-  useRevocation(revocation: TokenRevocation): void {
-    if (this._revocation !== undefined) {
-      throw new DeveloperError(
-        'leyyo.security.jwt.revocation-set',
-        'jwtAuth.useRevocation is set already',
-        {
-          hint: 'One revocation answers for every token, so two packages cannot disagree.',
-          fix: 'Keep one jwtAuth.useRevocation(...), in the startup code or in one package.',
-        },
-      );
-    }
-    this._revocation = revocation;
-  }
-
-  $testReset(): void {
-    this._revocation = undefined;
-  }
-
+  /**
+   * The token of an authorization header value (`Bearer <token>`), or `undefined`.
+   * @see RFC 6750
+   */
   tokenOf(header: string | undefined): string | undefined {
     const scheme = this.settings.current?.scheme.toLowerCase() ?? 'bearer';
     const [given, token, ...rest] = (header ?? '').trim().split(/\s+/);
@@ -247,16 +285,12 @@ class JwtAuthImpl implements JwtAuth {
   }
 
   private async _checkRevocation(payload: JWTPayload): Promise<void> {
-    const revocation = this._revocation;
-    if (revocation === undefined) {
-      return;
-    }
     const session = this._text(payload['sid']);
-    if (session !== undefined && (await revocation.isSessionRevoked?.(session)) === true) {
+    if (session !== undefined && (await this.isSessionRevoked(session))) {
       throw new TokenRevokedError({ claim: 'sid' });
     }
     const id = this._text(payload.jti);
-    if (id !== undefined && (await revocation.isTokenRevoked?.(id)) === true) {
+    if (id !== undefined && (await this.isTokenRevoked(id))) {
       throw new TokenRevokedError({ claim: 'jti' });
     }
   }
@@ -307,7 +341,7 @@ class JwtAuthImpl implements JwtAuth {
           key,
           problem: 'is empty, so any value would be accepted',
           hint: 'Without it a token of any issuer, or one made for another service, would be taken (token substitution); only a local run (IS_LOCAL=true) may leave it empty.',
-          fix: `Set ${key} to the accepted values, separated by ;, or jwtAuth.settings.configure({ ... }) in code.`,
+          fix: `Set ${key} to the accepted values, separated by ;, or JwtSecurityProvider.create().jwt({ ... }) in code.`,
         });
       }
     }
@@ -376,6 +410,3 @@ class JwtAuthImpl implements JwtAuth {
     return typeof value === 'string' && value !== '' ? value : undefined;
   }
 }
-
-/** The JWT authentication of the service: `jwtAuth.install()` once at startup. */
-export const jwtAuth: JwtAuth = new JwtAuthImpl();

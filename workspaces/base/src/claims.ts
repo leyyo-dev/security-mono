@@ -111,7 +111,7 @@ function claimCheck<O>(
         after: [Authenticate],
         failure: FORBIDDEN,
         validate,
-        defaultCallback: decide,
+        callback: decide,
       }),
     ),
   );

@@ -8,7 +8,7 @@ import {
   Container,
   envSource,
   lifecycleExtensions,
-  PERMISSIONS,
+  Output,
   pipeline,
   registry,
 } from '@leyyo/core';
@@ -29,9 +29,8 @@ import {
   RequireBoundToken,
   RequireM2m,
   SkipTokenCheck,
-  tokenChecks,
 } from '@leyyo/security';
-import { httpFixture, invokeHandler } from './support.ts';
+import { attachSecurity, httpFixture, invokeHandler, type SecurityAnswers } from './support.ts';
 
 const { Api, Get } = httpFixture('token-test');
 
@@ -40,14 +39,14 @@ interface Raw {
   readonly perms?: string[];
 }
 
-registry.get(Authenticate).setCallback((ctx) => {
-  ctx.set(AUTH_CLAIMS, (ctx.raw as Raw | undefined)?.claims ?? {});
-  return true;
-});
-registry.get(LoadPermissions).setCallback((ctx) => {
-  ctx.set(PERMISSIONS, (ctx.raw as Raw | undefined)?.perms ?? []);
-  return true;
-});
+const base: SecurityAnswers = {
+  authenticate: (ctx) => {
+    ctx.set(AUTH_CLAIMS, (ctx.raw as Raw | undefined)?.claims ?? {});
+    return true;
+  },
+  loadPermissions: (ctx) => ({ permissions: (ctx.raw as Raw | undefined)?.perms ?? [] }),
+};
+attachSecurity(base);
 
 @Api()
 @Authenticate()
@@ -56,6 +55,7 @@ class TokenApi {
   @Get('/client')
   @AllowClient('web', 'mobile')
   @DenyDelegation()
+  @Output('string')
   client(): string {
     return 'client';
   }
@@ -65,6 +65,7 @@ class TokenApi {
   @RequireAcr('medium')
   @RequireAmr('mfa', 'hwk')
   @MaxAuthAge(300)
+  @Output('string')
   user(): string {
     return 'user';
   }
@@ -72,12 +73,14 @@ class TokenApi {
   @Get('/bound')
   @RequireBoundToken()
   @RequireAuthorizationDetails('payment_initiation')
+  @Output('string')
   bound(): string {
     return 'bound';
   }
 
   @Get('/open')
   @SkipTokenCheck('audience')
+  @Output('string')
   open(): string {
     return 'open';
   }
@@ -90,18 +93,21 @@ class MachineApi {
   @Get('/sync')
   @AllowM2m()
   @HasPermission('sync:run')
+  @Output('string')
   sync(): string {
     return 'sync';
   }
 
   @Get('/plain')
   @HasPermission('sync:run')
+  @Output('string')
   plain(): string {
     return 'plain';
   }
 
   @Get('/internal')
   @RequireM2m()
+  @Output('string')
   internal(): string {
     return 'internal';
   }
@@ -114,12 +120,14 @@ class AnonApi {
   @Get('/anon/sync')
   @AllowM2m()
   @HasPermission('sync:run')
+  @Output('string')
   sync(): string {
     return 'sync';
   }
 
   @Get('/anon/internal')
   @RequireM2m()
+  @Output('string')
   internal(): string {
     return 'internal';
   }
@@ -131,6 +139,7 @@ class AnonApi {
 class AcrApi {
   @Get('/acr')
   @RequireAcr('ultra')
+  @Output('string')
   acr(): string {
     return 'acr';
   }
@@ -157,11 +166,11 @@ beforeAll(() => {
 });
 
 afterEach(() => {
-  tokenChecks.$testReset();
+  attachSecurity(base);
 });
 
-describe('[10.1] token rules', () => {
-  test('[10.1.1] the own audience and the client; a delegated token is refused', async () => {
+describe('token rules', () => {
+  test('[security-t118] the own audience and the client; a delegated token is refused', async () => {
     testMatch.like(await run('client', { claims: user }), { ok: true });
     testMatch.like(await run('client', { claims: { ...user, aud: 'billing' } }), {
       status: 403,
@@ -177,7 +186,7 @@ describe('[10.1] token rules', () => {
     });
   });
 
-  test('[10.1.2] a user, the sign-in level, method and age', async () => {
+  test('[security-t119] a user, the sign-in level, method and age', async () => {
     const ok = { ...user, acr: 'high', amr: ['pwd', 'mfa'], auth_time: now() - 60 };
     testMatch.like(await run('user', { claims: ok }), { ok: true });
     testMatch.like(await run('user', { claims: { ...ok, sub: 'web' } }), {
@@ -197,8 +206,8 @@ describe('[10.1] token rules', () => {
     });
   });
 
-  test('[10.1.3] a bound token with authorization details; the proof verifier decides', async () => {
-    tokenChecks.useBindingVerifier((_ctx, cnf) => cnf['jkt'] === 'thumb');
+  test('[security-t120] a bound token with authorization details; the proof verifier decides', async () => {
+    attachSecurity({ ...base, verifyBinding: (_ctx, cnf) => cnf['jkt'] === 'thumb' });
     const ok = {
       ...user,
       cnf: { jkt: 'thumb' },
@@ -217,11 +226,11 @@ describe('[10.1] token rules', () => {
     });
   });
 
-  test('[10.1.4] @SkipTokenCheck cancels a family of the class', async () => {
+  test('[security-t121] @SkipTokenCheck cancels a family of the class', async () => {
     testMatch.like(await run('open', { claims: { ...user, aud: 'billing' } }), { ok: true });
   });
 
-  test('[10.1.5] a rule needs its values', () => {
+  test('[security-t122] a rule needs its values', () => {
     assert.throws(
       () => AllowClient(),
       testMatch.error({ code: 'leyyo.security.token.no-clients' }),
@@ -232,7 +241,7 @@ describe('[10.1] token rules', () => {
     );
   });
 
-  test('[10.1.6] a level SECURITY_ACR_LEVELS does not have never passes: at the decorator, at start, on the call', async () => {
+  test('[security-t123] a level SECURITY_ACR_LEVELS does not have never passes: at the decorator, at start, on the call', async () => {
     assert.throws(
       () => RequireAcr('ultra'),
       testMatch.error({ code: 'leyyo.security.token.unknown-acr' }),
@@ -247,7 +256,7 @@ describe('[10.1] token rules', () => {
     });
   });
 
-  test('[10.1.7] a bound token needs a binding verifier: at start and on the call', async () => {
+  test('[security-t124] a bound token needs a binding verifier: at start and on the call', async () => {
     const ok = {
       ...user,
       cnf: { jkt: 'thumb' },
@@ -257,17 +266,17 @@ describe('[10.1] token rules', () => {
     assert.throws(
       extension('leyyo.security.RequireBoundToken'),
       testMatch.error({
-        code: 'leyyo.security.token.no-binding-verifier',
+        code: 'leyyo.security.provider.missing-hook',
       }),
     );
-    tokenChecks.useBindingVerifier(() => true);
+    attachSecurity({ ...base, verifyBinding: () => true });
     extension('leyyo.security.RequireBoundToken')();
     testMatch.like(await run('bound', { claims: ok }), { ok: true });
   });
 });
 
-describe('[10.2] machine tokens', () => {
-  test('[10.2.1] @AllowM2m lets a machine token pass the permission rules, not a user', async () => {
+describe('machine tokens', () => {
+  test('[security-t125] @AllowM2m lets a machine token pass the permission rules, not a user', async () => {
     const machine = { claims: { sub: 'sync-job', azp: 'sync-job' } };
     testMatch.like(await run('sync', machine, MachineApi), { ok: true });
     testMatch.like(await run('plain', machine, MachineApi), { status: 403 });
@@ -277,22 +286,18 @@ describe('[10.2] machine tokens', () => {
     });
   });
 
-  test('[10.2.2] the machine test is pluggable, once', async () => {
-    tokenChecks.useMachineTest((c) => c['gty'] === 'client-credentials');
+  test('[security-t126] the security provider may answer the machine test', async () => {
+    attachSecurity({ ...base, isMachine: (c) => c['gty'] === 'client-credentials' });
     testMatch.like(await run('sync', { claims: { azp: 'sync-job' } }, MachineApi), {
       status: 403,
     });
-    assert.throws(
-      () => {
-        tokenChecks.useMachineTest(() => true);
-      },
-      testMatch.error({
-        code: 'leyyo.security.token.machine-test-set',
-      }),
+    testMatch.like(
+      await run('sync', { claims: { azp: 'sync-job', gty: 'client-credentials' } }, MachineApi),
+      { ok: true },
     );
   });
 
-  test('[10.2.3] @AllowM2m conflicts with the sign-in checks', () => {
+  test('[security-t127] @AllowM2m conflicts with the sign-in checks', () => {
     assert.throws(
       () => {
         @Api()
@@ -309,7 +314,7 @@ describe('[10.2] machine tokens', () => {
     );
   });
 
-  test('[10.2.4] @RequireM2m takes a machine token only; a user is refused, whatever granted', async () => {
+  test('[security-t128] @RequireM2m takes a machine token only; a user is refused, whatever granted', async () => {
     testMatch.like(
       await run('internal', { claims: { sub: 'sync-job', azp: 'sync-job' } }, MachineApi),
       { ok: true },
@@ -318,14 +323,14 @@ describe('[10.2] machine tokens', () => {
       status: 403,
       body: { name: 'leyyo.security.UserTokenDeniedError' },
     });
-    tokenChecks.useMachineTest((c) => c['gty'] === 'client-credentials');
+    attachSecurity({ ...base, isMachine: (c) => c['gty'] === 'client-credentials' });
     testMatch.like(
       await run('internal', { claims: { sub: 'sync-job', azp: 'sync-job' } }, MachineApi),
       { status: 403, body: { name: 'leyyo.security.UserTokenDeniedError' } },
     );
   });
 
-  test('[10.2.5] @RequireM2m conflicts with @DenyM2m and the sign-in checks', () => {
+  test('[security-t129] @RequireM2m conflicts with @DenyM2m and the sign-in checks', () => {
     for (const other of [DenyM2m(), MaxAuthAge(60)]) {
       assert.throws(
         () => {
@@ -344,7 +349,7 @@ describe('[10.2] machine tokens', () => {
     }
   });
 
-  test('[10.2.6] a call without claims is never a machine: @AllowM2m and @RequireM2m refuse it', async () => {
+  test('[security-t130] a call without claims is never a machine: @AllowM2m and @RequireM2m refuse it', async () => {
     testMatch.like(await run('sync', {}, AnonApi), { status: 403 });
     testMatch.like(await run('internal', {}, AnonApi), {
       status: 403,
@@ -352,7 +357,7 @@ describe('[10.2] machine tokens', () => {
     });
   });
 
-  test('[10.2.7] at start a permission, role or group rule needs @Authenticate in its chain', () => {
+  test('[security-t131] at start a permission, role or group rule needs @Authenticate in its chain', () => {
     const check = extension('leyyo.security.Authenticate');
     assert.throws(
       check,
@@ -385,7 +390,7 @@ describe('[10.2] machine tokens', () => {
     }
   });
 
-  test('[10.2.8] a token without sub is no machine, unless SECURITY_IS_SUBLESS_MACHINE is on', async () => {
+  test('[security-t132] a token without sub is no machine, unless SECURITY_IS_SUBLESS_MACHINE is on', async () => {
     const subless = { claims: { azp: 'sync-job' } };
     testMatch.like(await run('internal', subless, MachineApi), {
       status: 403,

@@ -1,14 +1,13 @@
 /**
- * Security middleware: the mechanism only. How a credential is read and verified comes from the
- * schemes (`authSchemes`, e.g. a JWT package); where permissions come from is plugged in
- * centrally as a callback (`registry.get(LoadPermissions).setCallback(...)`), e.g. by an IAM
- * package. All of them are
+ * Security middleware: the mechanism only. What decides comes from the security provider attached
+ * by the application (`SecurityProvider`): the schemes of `@Authenticate`, the grants of
+ * `@LoadPermissions`, the answers of the permission, role and group rules. Their callbacks are
+ * fixed, so `setCallback` cannot replace them. All of them are
  * checks that run before the input pipeline, in a fixed order (`after`): authentication, then
  * the claim checks, then loading permissions, then the permission, role and group rules (a rule
  * waits only for what it reads).
  */
 
-import type { PERMISSIONS } from '@leyyo/core';
 import {
   AUTH_CLAIMS,
   builtin,
@@ -17,6 +16,7 @@ import {
   ForbiddenError,
   GROUPS,
   lifecycleExtensions,
+  PERMISSIONS,
   pipeline,
   registry,
   ROLES,
@@ -25,6 +25,7 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { authSchemes } from './auth-schemes.ts';
+import { securityArea } from './security-area.ts';
 import { securityMiddleware } from './stereotypes.ts';
 import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 import { isAcceptedMachine } from './token-checks.ts';
@@ -91,8 +92,8 @@ const authenticateDef = builtin('leyyo.security.Authenticate', () =>
           );
         }
       },
-      // The schemes decide; an application may still set its own callback once.
-      defaultCallback: (ctx: HandlerContext, names: readonly string[] | undefined) =>
+      // The schemes of the security provider decide.
+      callback: (ctx: HandlerContext, names: readonly string[] | undefined) =>
         authSchemes.authenticate(ctx, names ?? []),
     }),
   ),
@@ -115,7 +116,7 @@ const checkIssuerDef = builtin('leyyo.security.CheckIssuer', () =>
       after: [Authenticate],
       failure: UNAUTHENTICATED,
       validate: nonEmpty('CheckIssuer'),
-      defaultCallback: (ctx: HandlerContext, issuers: readonly string[]) =>
+      callback: (ctx: HandlerContext, issuers: readonly string[]) =>
         anyOf(claimValues(ctx, 'iss'), issuers),
     }),
   ),
@@ -134,7 +135,7 @@ const checkAudienceDef = builtin('leyyo.security.CheckAudience', () =>
       after: [Authenticate],
       failure: UNAUTHENTICATED,
       validate: nonEmpty('CheckAudience'),
-      defaultCallback: (ctx: HandlerContext, audiences: readonly string[]) =>
+      callback: (ctx: HandlerContext, audiences: readonly string[]) =>
         anyOf(claimValues(ctx, 'aud'), audiences),
     }),
   ),
@@ -154,7 +155,7 @@ const requireScopeDef = builtin('leyyo.security.RequireScope', () =>
       after: [Authenticate],
       failure: FORBIDDEN,
       validate: nonEmpty('RequireScope'),
-      defaultCallback: (ctx: HandlerContext, scopes: readonly string[]) =>
+      callback: (ctx: HandlerContext, scopes: readonly string[]) =>
         anyOf([...claimValues(ctx, 'scope'), ...claimValues(ctx, 'scp')], scopes),
     }),
   ),
@@ -175,22 +176,37 @@ const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
       tags: ['security'],
       after: [Authenticate],
       failure: FORBIDDEN,
+      callback: async (ctx: HandlerContext) => {
+        const grants = await securityArea.get(ctx.host.name).loadPermissions(ctx);
+        if (grants === false) {
+          return false;
+        }
+        if (grants.permissions !== undefined) {
+          ctx.set(PERMISSIONS, Object.freeze([...grants.permissions]));
+        }
+        if (grants.roles !== undefined) {
+          ctx.set(ROLES, Object.freeze([...grants.roles]));
+        }
+        if (grants.groups !== undefined) {
+          ctx.set(GROUPS, Object.freeze([...grants.groups]));
+        }
+        return true;
+      },
     }),
   ),
 );
 /**
- * Loads what IAM grants the caller into `PERMISSIONS` and `ROLES`;
- * `false` answers 403, a thrown error (IAM down) passes as it is. Its callback must be set by the
- * application and should cache.
+ * Loads what IAM grants the caller into `PERMISSIONS`, `ROLES` and `GROUPS`: `loadPermissions` of
+ * the security provider answers (it should cache); `false` answers 403, a thrown error (IAM down)
+ * passes as it is. A provider that does not answer it fails the start.
  */
 export const LoadPermissions = loadPermissionsDef.factory(() => loadPermissionsDef.decorate());
 
-function listRule(
-  name: string,
-  list: typeof PERMISSIONS,
-  isDeny: boolean,
-  after: typeof LoadPermissions,
-) {
+/** Asks the provider whether the caller holds one of the names: has or deny, roles or groups. */
+type ListQuestion = 'hasRole' | 'denyRole' | 'hasGroup' | 'denyGroup';
+
+function listRule(name: string, question: ListQuestion, after: typeof LoadPermissions) {
+  const isDeny = question.startsWith('deny');
   const def = builtin(`leyyo.security.${name}`, () =>
     securityMiddleware(
       defineCheck<readonly string[]>({
@@ -201,11 +217,11 @@ function listRule(
         after: [after],
         failure: FORBIDDEN,
         validate: nonEmpty(name),
-        defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
+        callback: (ctx: HandlerContext, values: readonly string[]) => {
           if (!isDeny && isAcceptedMachine(ctx)) {
             return true;
           }
-          const matches = anyOf(ctx.find(list) ?? [], values);
+          const matches = securityArea.get(ctx.host.name)[question](values, ctx);
           return isDeny ? !matches : matches;
         },
       }),
@@ -230,13 +246,14 @@ function permissionRule(name: string, isDeny: boolean) {
           values.forEach((v) => permissionEvaluation.resolve(v));
         },
         // `permissionEvaluation` decides, with the `@Resource` of the class.
-        defaultCallback: (ctx: HandlerContext, values: readonly string[]) => {
+        callback: (ctx: HandlerContext, values: readonly string[]) => {
           if (!isDeny && isAcceptedMachine(ctx)) {
             return true;
           }
           const resource = resourceOf(ctx.host);
-          const matches = values.some((v) => permissionEvaluation.allows(v, resource, ctx));
-          return isDeny ? !matches : matches;
+          return isDeny
+            ? !values.some((v) => permissionEvaluation.denies(v, resource, ctx))
+            : values.some((v) => permissionEvaluation.allows(v, resource, ctx));
         },
       }),
     ),
@@ -248,8 +265,8 @@ function permissionRule(name: string, isDeny: boolean) {
  * One of the permissions is needed (or); stacked decorators must all pass (and). 403 otherwise.
  * Scopes add up: class and method rules both apply. Under `@Resource('voucher')` a value is an
  * action on it (`@HasPermission('confirm')`); `this:<action>` is an action on the project group of
- * the service (`gateway:<action>` in `gateway-service`), checked at start. `permissionEvaluation`
- * decides.
+ * the service (`gateway:<action>` in `gateway-service`), checked at start. `hasPermission` of the
+ * security provider decides.
  */
 export const HasPermission = permissionRule('HasPermission', false);
 /** None of the permissions may be held; a deny always wins. 403 otherwise. */
@@ -258,16 +275,16 @@ export const DenyPermission = permissionRule('DenyPermission', true);
  * One of the IAM roles is needed (or); stacked decorators must all pass (and). 403 otherwise.
  * Prefer `@HasPermission`: a role is only a bundle of permissions.
  */
-export const HasRole = listRule('HasRole', ROLES, false, LoadPermissions);
+export const HasRole = listRule('HasRole', 'hasRole', LoadPermissions);
 /** None of the IAM roles may be held; a deny always wins. 403 otherwise. */
-export const DenyRole = listRule('DenyRole', ROLES, true, LoadPermissions);
+export const DenyRole = listRule('DenyRole', 'denyRole', LoadPermissions);
 /**
  * One of the user groups is needed (or); stacked decorators must all pass (and). 403 otherwise.
  * Groups come with the permissions (`@LoadPermissions`), never from the token by default.
  */
-export const HasGroup = listRule('HasGroup', GROUPS, false, LoadPermissions);
+export const HasGroup = listRule('HasGroup', 'hasGroup', LoadPermissions);
 /** None of the user groups may be held; a deny always wins. 403 otherwise. */
-export const DenyGroup = listRule('DenyGroup', GROUPS, true, LoadPermissions);
+export const DenyGroup = listRule('DenyGroup', 'denyGroup', LoadPermissions);
 
 const publicDef = builtin('leyyo.security.Public', () =>
   registry.define({
@@ -327,11 +344,13 @@ function verifyAuthentication(): void {
   }
 }
 
-// At start: a rule on the caller's grants never runs without authentication.
+// At start: a rule on the caller's grants never runs without authentication, and the grants
+// come from a provider that answers them.
 lifecycleExtensions.add({
   name: 'leyyo.security.Authenticate',
   attach: () => {
     verifyAuthentication();
+    securityArea.requireHook(registry.get(LoadPermissions), 'loadPermissions', 'LoadPermissions');
     return () => undefined;
   },
 });

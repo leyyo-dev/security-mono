@@ -68,13 +68,22 @@ token, no correlation id and no baggage; `SECURITY_JWT_JWKS_TIMEOUT_MS` still li
 cache, the stale period, the back-off and the 503 of `KeySetUnavailableError` stay as below. A
 service that verifies with a secret (HS256) still installs `@leyyo/http`, but attaches no provider.
 
-Once at startup, before handlers are compiled; nothing is set on import:
+The application attaches the provider of the `security` area once at startup, before handlers are
+compiled; nothing is set on import:
 
 ```ts
-import { jwtAuth } from '@leyyo/security-jwt';
+import { JwtSecurityProvider } from '@leyyo/security-jwt';
 
-jwtAuth.install();
+JwtSecurityProvider.create()
+  .jwt({ issuers: ['https://id.leyyo.net'], audiences: ['orders'] }) // over SECURITY_JWT_*
+  .security({ defaultSchemes: ['jwt'] }) // the schemes of a bare @Authenticate()
+  .attach();
 ```
+
+`JwtSecurityProvider` answers `@Authenticate` with the `jwt` scheme and keeps the defaults of
+`SecurityProvider` of `@leyyo/security` for the other decorators; `native` is jose. The provider of
+an IAM product extends it, overrides `loadPermissions` and the other answers of its IAM, and adds
+its own setup method by extending `JwtSecuritySetup` (see the README of `@leyyo/security`).
 
 ```ts
 @Controller()
@@ -104,8 +113,9 @@ A call with a verified `Authorization: Bearer <token>` gets:
 Always on, no setting turns them off: the signature by a key of the key set (by `kid`; `jku`,
 `x5u` and `x5c` are never followed) or the secret, never `alg: none`; `exp` required; `exp`,
 `nbf` and `iat` within the clock tolerance; `typ` one of `SECURITY_JWT_TYPES`; unknown `crit`
-headers refused. `jwtAuth.useRevocation({ isSessionRevoked(sid), isTokenRevoked(jti) })`, once
-at startup, refuses ended sessions and revoked or used tokens with `TokenRevokedError` (401).
+headers refused. A provider built on it
+overrides `isSessionRevoked(sid)` and `isTokenRevoked(jti)` (both `false` by default) to refuse
+ended sessions and revoked or used tokens with `TokenRevokedError` (401).
 
 A call without the header gets 401. A token that cannot be accepted fails the call with its own
 error, all 401: `TokenExpiredError` (the front end refreshes and calls again) or
@@ -146,7 +156,7 @@ Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for H
 empty, any issuer and any audience would be accepted (a token made for another service, or by
 another issuer), so outside a local run (`IS_LOCAL=true`) the first verification is a
 `ConfigValueError` naming the key; so is a `SECURITY_JWT_SECRET` shorter than 32 bytes. They are
-checked when a token is verified, since settings in code (`jwtAuth.settings.configure`) may come
+checked when a token is verified, since settings in code (`.jwt({ ... })`) may come
 after the config is loaded.
 
 | Key                                    | Default         | What                                                                                                |
@@ -167,5 +177,6 @@ after the config is loaded.
 | `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp`, `nbf` and `iat`                                                 |
 | `SECURITY_JWT_GROUPS_CLAIM`            | empty           | the claim of the user groups; empty: groups come with the permissions (`@LoadPermissions`)          |
 
-In code: `jwtAuth.settings.configure({ issuers: ['https://id.leyyo.net'] })`; code wins over the
-environment. `jwtAuth.verify(token)` verifies a token outside a call too.
+In code: `.jwt({ issuers: ['https://id.leyyo.net'] })` of the setup; code wins over the
+environment. `provider.get(JwtSecurityProvider).verify(token)` verifies a token outside a call
+too, and `settings.current` gives the settings in effect.

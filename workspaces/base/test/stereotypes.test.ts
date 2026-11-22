@@ -12,8 +12,8 @@ import {
   RequireM2m,
 } from '@leyyo/security';
 
-describe('[15.1] stereotypes', () => {
-  test('[15.1.1] the middleware is check:security or interceptor:security', () => {
+describe('stereotypes', () => {
+  test('[security-t114] the middleware is check:security or interceptor:security', () => {
     for (const factory of [Authenticate, HasPermission, RequireM2m]) {
       testMatch.like(stereotypes.of(registry.get(factory)), {
         kind: 'check',
@@ -26,7 +26,7 @@ describe('[15.1] stereotypes', () => {
     });
   });
 
-  test('[15.1.2] a @Policy class is a policy, a field access decorator an access', () => {
+  test('[security-t115] a @Policy class is a policy, a field access decorator an access', () => {
     class Order {
       readonly id: string = 'o1';
     }

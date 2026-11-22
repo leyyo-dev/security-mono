@@ -5,14 +5,14 @@ import {
   asl,
   compileHandler,
   Container,
-  PERMISSIONS,
+  Output,
   PipelineSettings,
-  registry,
   systemInfo,
   token,
+  type HandlerContext,
 } from '@leyyo/core';
 import { HasPermission, LoadPermissions, permissionEvaluation, Resource } from '@leyyo/security';
-import { httpFixture, invokeHandler } from './support.ts';
+import { attachSecurity, httpFixture, invokeHandler } from './support.ts';
 
 const { Api, Get } = httpFixture('permission-test');
 
@@ -20,10 +20,10 @@ interface Raw {
   readonly perms?: string[];
 }
 
-registry.get(LoadPermissions).setCallback((ctx) => {
-  ctx.set(PERMISSIONS, (ctx.raw as Raw | undefined)?.perms ?? []);
-  return true;
+const loadPermissions = (ctx: HandlerContext) => ({
+  permissions: (ctx.raw as Raw | undefined)?.perms ?? [],
 });
+attachSecurity({ loadPermissions });
 
 @Api()
 @Resource('voucher')
@@ -31,6 +31,7 @@ registry.get(LoadPermissions).setCallback((ctx) => {
 class VoucherApi {
   @Get('/confirm')
   @HasPermission('confirm')
+  @Output('string')
   confirm(): string {
     return 'confirmed';
   }
@@ -41,6 +42,7 @@ class VoucherApi {
 class PlainApi {
   @Get('/update')
   @HasPermission('invoice:update')
+  @Output('string')
   update(): string {
     return 'updated';
   }
@@ -52,46 +54,42 @@ async function call(cls: typeof VoucherApi | typeof PlainApi, member: string, pe
 
 afterEach(() => {
   permissionEvaluation.$testReset();
+  attachSecurity({ loadPermissions });
 });
 
-describe('[7.1] permission evaluation', () => {
-  test('[7.1.1] under @Resource a value is an action on it; glo: covers every resource', async () => {
+describe('permission evaluation', () => {
+  test('[security-t64] under @Resource a value is an action on it; glo: covers every resource', async () => {
     testMatch.like(await call(VoucherApi, 'confirm', ['voucher:confirm']), { ok: true });
     testMatch.like(await call(VoucherApi, 'confirm', ['glo:confirm']), { ok: true });
     testMatch.like(await call(VoucherApi, 'confirm', ['invoice:confirm']), { status: 403 });
   });
 
-  test('[7.1.2] without @Resource the value is compared as it is', async () => {
+  test('[security-t65] without @Resource the value is compared as it is', async () => {
     testMatch.like(await call(PlainApi, 'update', ['invoice:update']), { ok: true });
     testMatch.like(await call(PlainApi, 'update', ['voucher:update']), { status: 403 });
   });
 
-  test('[7.1.3] a product sets its own evaluator once; it reads the call', () => {
+  test('[security-t66] the security provider of a product answers; it reads the call', () => {
     const VERBS = token<Record<string, readonly string[]>>('permission-test.Verbs');
-    permissionEvaluation.use((action, resource, scope) =>
-      (scope.find(VERBS)?.[resource ?? ''] ?? []).includes(action),
-    );
-    assert.equal(permissionEvaluation.isDefault, false);
+    attachSecurity({
+      loadPermissions,
+      hasPermission: (action, resource, scope) =>
+        (scope.find(VERBS)?.[resource ?? ''] ?? []).includes(action),
+    });
     asl.run('http', () => {
       asl.set(VERBS, { voucher: ['confirm'] });
       assert.equal(permissionEvaluation.allows('confirm', 'voucher', asl), true);
       assert.equal(permissionEvaluation.allows('rollback', 'voucher', asl), false);
+      // `denyPermission` asks `hasPermission` by default.
+      assert.equal(permissionEvaluation.denies('confirm', 'voucher', asl), true);
     });
-    assert.throws(
-      () => {
-        permissionEvaluation.use(() => true);
-      },
-      testMatch.error({
-        code: 'leyyo.security.permission.evaluator-set',
-      }),
-    );
   });
 
-  test('[7.1.4] @Resource needs a name', () => {
+  test('[security-t67] @Resource needs a name', () => {
     assert.throws(() => Resource(''), testMatch.error({ code: 'leyyo.security.resource.no-name' }));
   });
 
-  test('[7.1.5] this:<action> is an action on the project group, whatever the @Resource', async () => {
+  test('[security-t68] this:<action> is an action on the project group, whatever the @Resource', async () => {
     permissionEvaluation.$testUseProject('gateway');
     @Api()
     @Resource('voucher')
@@ -99,6 +97,7 @@ describe('[7.1] permission evaluation', () => {
     class GroupApi {
       @Get('/immutable')
       @HasPermission('this:set-immutable')
+      @Output('string')
       set(): string {
         return 'set';
       }
@@ -116,12 +115,14 @@ describe('[7.1] permission evaluation', () => {
     assert.equal(permissionEvaluation.resolve('invoice:update'), 'invoice:update');
   });
 
-  test('[7.1.6] a product evaluator gets the action and the project group of this:', () => {
+  test('[security-t69] a product evaluator gets the action and the project group of this:', () => {
     permissionEvaluation.$testUseProject('gateway');
     const asked: (string | undefined)[][] = [];
-    permissionEvaluation.use((action, resource) => {
-      asked.push([action, resource]);
-      return true;
+    attachSecurity({
+      hasPermission: (action, resource) => {
+        asked.push([action, resource]);
+        return true;
+      },
     });
     asl.run('http', () => {
       assert.equal(permissionEvaluation.allows('this:sync', 'voucher', asl), true);
@@ -129,7 +130,7 @@ describe('[7.1] permission evaluation', () => {
     testMatch.same(asked, [['sync', 'gateway']]);
   });
 
-  test('[7.1.7] this: without a project group fails at start, when the decorator is applied', () => {
+  test('[security-t70] this: without a project group fails at start, when the decorator is applied', () => {
     permissionEvaluation.$testUseProject(undefined);
     assert.equal(permissionEvaluation.project, undefined);
     assert.throws(
@@ -152,7 +153,7 @@ describe('[7.1] permission evaluation', () => {
     );
   });
 
-  test('[7.1.8] the project group comes from systemInfo of @leyyo/core', () => {
+  test('[security-t71] the project group comes from systemInfo of @leyyo/core', () => {
     assert.equal(permissionEvaluation.project, systemInfo.project);
   });
 });

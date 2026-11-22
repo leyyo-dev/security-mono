@@ -1,9 +1,9 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { securityHooks } from '@leyyo/security';
+import { attachSecurity } from './support.ts';
 
-// The output pipeline of leyyo/core asks fieldGuard, which this package fills.
-securityHooks.install();
+// The output pipeline of leyyo/core asks fieldGuard, which the security area fills.
+attachSecurity();
 import {
   compileHandler,
   Container,
@@ -11,12 +11,10 @@ import {
   defineHost,
   Field,
   Fqn,
-  GROUPS,
   Key,
-  PERMISSIONS,
+  Output,
   PipelineSettings,
   registry,
-  ROLES,
   transform,
   type AccessCaller,
 } from '@leyyo/core';
@@ -40,7 +38,7 @@ class Employee {
   @Key() @Field('leyyo.core.Integer') id!: number;
   @Field('string') name!: string;
 
-  @Field('number')
+  @Field('number | undefined')
   @CanView({ permission: ['salary.read'], group: ['hr'] })
   @DenyView({ group: ['contractors'] })
   @CanSet({ role: ['hr-admin'] })
@@ -48,7 +46,7 @@ class Employee {
   @CanClear({ role: ['admin'] })
   salary?: number | undefined;
 
-  @Field('string')
+  @Field('string | undefined')
   @CanUpdate({ role: ['hr-admin'] })
   @CanUpdate({ group: ['hr'] })
   @DenyUpdate({ role: ['intern'] })
@@ -88,8 +86,8 @@ const shopManager: AccessCaller = { roles: ['shop-manager'] };
 
 const hrAdmin: AccessCaller = { roles: ['hr-admin'] };
 
-describe('[4.1] field rules', () => {
-  test('[4.1.1] a change is set, update or clear, never two of them', () => {
+describe('field rules', () => {
+  test('[security-t41] a change is set, update or clear, never two of them', () => {
     assert.equal(fieldAccess.operationOf(undefined, 5), 'set');
     assert.equal(fieldAccess.operationOf(null, 5), 'set');
     assert.equal(fieldAccess.operationOf(4, 5), 'update');
@@ -99,7 +97,7 @@ describe('[4.1] field rules', () => {
     assert.equal(fieldAccess.operationOf({ a: [1] }, { a: [1] }), undefined);
   });
 
-  test('[4.1.2] set only once: a caller with set alone cannot update afterwards', () => {
+  test('[security-t42] set only once: a caller with set alone cannot update afterwards', () => {
     testMatch.same(fieldAccess.check(Employee, undefined, { salary: 100 }, hrAdmin), []);
     testMatch.same(
       fieldAccess.check(Employee, employee({ salary: 100 }), { salary: 120 }, hrAdmin),
@@ -127,7 +125,7 @@ describe('[4.1] field rules', () => {
     );
   });
 
-  test('[4.1.3] stacked allows must all match, a deny wins, absent and unchanged fields pass', () => {
+  test('[security-t43] stacked allows must all match, a deny wins, absent and unchanged fields pass', () => {
     const before = employee({ title: 'dev', salary: 1 });
     testMatch.same(fieldAccess.check(Employee, before, { title: 'lead' }, hrAdmin), ['title']);
     const hrAdminInHr: AccessCaller = { roles: ['hr-admin'], groups: ['hr'] };
@@ -144,7 +142,7 @@ describe('[4.1] field rules', () => {
     testMatch.same(fieldAccess.check(Employee, before, { name: 'Ada', salary: 1 }, {}), []);
   });
 
-  test('[4.1.4] authorize throws a 403 of the security group with the field names only', () => {
+  test('[security-t44] authorize throws a 403 of the security group with the field names only', () => {
     const error = testTool.errorOf(() => {
       fieldAccess.authorize(Employee, employee({ salary: 100 }), { salary: 999 }, {});
     });
@@ -157,7 +155,7 @@ describe('[4.1] field rules', () => {
     });
   });
 
-  test('[4.1.5] responses leave out the fields the caller may not see, nested ones too; logs keep them', () => {
+  test('[security-t45] responses leave out the fields the caller may not see, nested ones too; logs keep them', () => {
     const team = Object.assign(new Team(), {
       name: 'core',
       lead: employee({ id: 1, name: 'Ada', salary: 100 }),
@@ -178,7 +176,7 @@ describe('[4.1] field rules', () => {
     assert.equal(fieldAccess.canView(Employee, 'salary', { permissions: ['salary.read'] }), true);
   });
 
-  test('[4.1.6] a key takes no field rules, and a rule needs a value', () => {
+  test('[security-t46] a key takes no field rules, and a rule needs a value', () => {
     const keyed = () => {
       class Keyed {
         @Key() @CanView({ role: ['admin'] }) id!: number;
@@ -192,22 +190,23 @@ describe('[4.1] field rules', () => {
     );
   });
 
-  test('[4.1.7] a handler response follows the caller loaded by the security chain', async () => {
+  test('[security-t47] a handler response follows the caller loaded by the security chain', async () => {
     const hostDef = defineHost({ fqn: 'access-test.Api', context: 'http' });
     const Api = hostDef.factory(() => hostDef.decorate());
     const getDef = defineEndpoint<string>({ fqn: 'access-test.Get', context: 'http' });
     const Get = getDef.factory((path: string) => getDef.decorate(path));
-    registry.get(LoadPermissions).setCallback((ctx) => {
-      const raw = ctx.raw as { perms?: string[] };
-      ctx.set(PERMISSIONS, raw.perms ?? []);
-      ctx.set(ROLES, []);
-      ctx.set(GROUPS, []);
-      return true;
+    attachSecurity({
+      loadPermissions: (ctx) => ({
+        permissions: (ctx.raw as { perms?: string[] }).perms ?? [],
+        roles: [],
+        groups: [],
+      }),
     });
     @Api()
     @LoadPermissions()
     class EmployeeApi {
       @Get('/employees/1')
+      @Output(Employee)
       one(): Employee {
         return employee({ id: 1, name: 'Ada', salary: 100 });
       }
@@ -224,7 +223,7 @@ describe('[4.1] field rules', () => {
     });
   });
 
-  test('[4.1.8] a permission of a field rule is decided as for @HasPermission: glo:, this:, @Resource', () => {
+  test('[security-t48] a permission of a field rule is decided as for @HasPermission: glo:, this:, @Resource', () => {
     permissionEvaluation.$testUseProject('hr');
     try {
       @Resource('payroll')
@@ -248,7 +247,7 @@ describe('[4.1] field rules', () => {
     }
   });
 
-  test('[4.1.9] an unchanged object is no update, whatever the order of its keys', () => {
+  test('[security-t49] an unchanged object is no update, whatever the order of its keys', () => {
     assert.equal(
       fieldAccess.operationOf({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 }),
       undefined,
@@ -268,7 +267,7 @@ describe('[4.1] field rules', () => {
     );
   });
 
-  test('[4.1.10] a protected field of a nested DTO is checked too, named by its path', () => {
+  test('[security-t50] a protected field of a nested DTO is checked too, named by its path', () => {
     const shop = { name: 'Kadıköy', desk: { name: 'Ayşe' } };
     testMatch.same(
       fieldAccess.check(Shop, shop, { desk: { name: 'Ayşe', pay: 42_000 } }, shopManager),
@@ -287,7 +286,7 @@ describe('[4.1] field rules', () => {
     );
   });
 
-  test('[4.1.11] a nested value is written whole: a field left out of it is cleared', () => {
+  test('[security-t51] a nested value is written whole: a field left out of it is cleared', () => {
     const shop = { name: 'Kadıköy', desk: { name: 'Ayşe', pay: 42_000 } };
     testMatch.same(fieldAccess.check(Shop, shop, { desk: { name: 'Ayşe' } }, shopManager), [
       'desk.pay',
@@ -301,7 +300,7 @@ describe('[4.1] field rules', () => {
     testMatch.same(fieldAccess.check(Shop, shop, { name: 'Moda' }, shopManager), []);
   });
 
-  test('[4.1.12] the items of a list are compared by index, the entries of a record by key', () => {
+  test('[security-t52] the items of a list are compared by index, the entries of a record by key', () => {
     const shop = {
       name: 'Kadıköy',
       team: [{ name: 'Ayşe', pay: 42_000 }, { name: 'Can' }],

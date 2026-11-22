@@ -25,8 +25,8 @@ class SubProject extends Project {
   @Parent() parentId?: string;
 }
 
-describe('[13.1] record markers', () => {
-  test('[13.1.1] the reader gives the fields of each marker and the contained classes', () => {
+describe('record markers', () => {
+  test('[security-t97] the reader gives the fields of each marker and the contained classes', () => {
     testMatch.same(recordMarking.of(Project), {
       owner: 'ownerId',
       parent: undefined,
@@ -39,7 +39,7 @@ describe('[13.1] record markers', () => {
     assert.equal(recordMarking.of(Project), recordMarking.of(Project));
   });
 
-  test('[13.1.2] a subclass keeps the markers of its parent class', () => {
+  test('[security-t98] a subclass keeps the markers of its parent class', () => {
     testMatch.like(recordMarking.of(SubProject), {
       owner: 'ownerId',
       parent: 'parentId',
@@ -52,7 +52,7 @@ describe('[13.1] record markers', () => {
     assert.equal(recordMarking.isMarked(Plain), false);
   });
 
-  test('[13.1.3] a marker on two fields, an empty model or a missing class is a developer error', () => {
+  test('[security-t99] a marker on two fields, an empty model or a missing class is a developer error', () => {
     class TwoOwners {
       @Owner() a?: string;
       @Owner() b?: string;

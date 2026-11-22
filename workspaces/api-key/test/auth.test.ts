@@ -11,7 +11,7 @@ import {
   type CallRequest,
 } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
-import { Authenticate, CredentialsInvalidError } from '@leyyo/security';
+import { Authenticate, CredentialsInvalidError, PlainSecurityProvider } from '@leyyo/security';
 import { apiKeyAuth, type ApiKeyVerifier } from '@leyyo/security-api-key';
 
 class Probe {
@@ -23,7 +23,9 @@ class Probe {
 const verify: ApiKeyVerifier = (key) =>
   key === 'k-partner' ? { clientId: 'partner-a', userId: 'u-bot' } : undefined;
 
-apiKeyAuth.install(verify);
+PlainSecurityProvider.create()
+  .security({ schemes: { 'api-key': apiKeyAuth.scheme(verify) } })
+  .attach();
 
 afterEach(() => {
   apiKeyAuth.settings.$testReset();
@@ -49,8 +51,8 @@ async function authenticate(given: CallRequest) {
   });
 }
 
-describe('[1.1] the api-key scheme', () => {
-  test('[1.1.1] a known key in the header writes the client and the user', async () => {
+describe('the api-key scheme', () => {
+  test('[security-t29] a known key in the header writes the client and the user', async () => {
     testMatch.like(await authenticate({ headers: { 'api-key': 'k-partner' }, query: {} }), {
       ok: true,
       scheme: 'api-key',
@@ -60,7 +62,7 @@ describe('[1.1] the api-key scheme', () => {
     });
   });
 
-  test('[1.1.2] an unknown key is a CredentialsInvalidError; none is 401', async () => {
+  test('[security-t30] an unknown key is a CredentialsInvalidError; none is 401', async () => {
     await assert.rejects(
       authenticate({ headers: { 'api-key': 'k-other' }, query: {} }),
       CredentialsInvalidError,
@@ -68,17 +70,17 @@ describe('[1.1] the api-key scheme', () => {
     testMatch.like(await authenticate({ headers: {}, query: {} }), { ok: false });
   });
 
-  test('[1.1.3] the query is read only when it is turned on', async () => {
+  test('[security-t31] the query is read only when it is turned on', async () => {
     const given = { headers: {}, query: { apiKey: 'k-partner' } };
     testMatch.like(await authenticate(given), { ok: false });
     apiKeyAuth.settings.configure({ query: true });
     testMatch.like(await authenticate(given), { ok: true });
   });
 
-  test('[1.1.4] the scheme needs a verifier', () => {
+  test('[security-t32] the scheme needs a verifier', () => {
     assert.throws(
       () => {
-        apiKeyAuth.install(undefined as unknown as ApiKeyVerifier);
+        apiKeyAuth.scheme(undefined as unknown as ApiKeyVerifier);
       },
       testMatch.error({ code: 'leyyo.security.api-key.no-verifier' }),
     );

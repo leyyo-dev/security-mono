@@ -6,7 +6,7 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { caller, CallerSettings } from '@leyyo/caller';
-import { authSchemes, CredentialsInvalidError } from '@leyyo/security';
+import { CredentialsInvalidError, type AuthScheme } from '@leyyo/security';
 import { ApiKeyAuthConfig } from './config/api-key-auth.config.ts';
 
 const log = logger.named('leyyo.security.ApiKeyAuth');
@@ -27,29 +27,30 @@ export type ApiKeyVerifier = (
   ctx: HandlerContext,
 ) => ApiKeyIdentity | undefined | Promise<ApiKeyIdentity | undefined>;
 
-/** The `api-key` scheme of `authSchemes`. */
+/** Builds the `api-key` scheme, given to the security provider: `.security({ schemes: { 'api-key': ... } })`. */
 export interface ApiKeyAuth {
   /** Settings in code, over `SECURITY_API_KEY_*`. */
   readonly settings: CallerSettings<ApiKeyAuthConfig>;
   /**
-   * Registers the `api-key` scheme with the verifier of the application, once at startup. A wrong
-   * key fails with `CredentialsInvalidError` (401); the key is never kept or logged.
-   * @throws {DeveloperError} `leyyo.security.auth.scheme-set` when `api-key` is registered.
+   * The `api-key` scheme with the verifier of the application, for `.security({ schemes: {
+   * 'api-key': apiKeyAuth.scheme(...) } })` of the security provider. A wrong key fails with
+   * `CredentialsInvalidError` (401); the key is never kept or logged.
+   * @throws {DeveloperError} `leyyo.security.api-key.no-verifier` without a verifier.
    */
-  install(verify: ApiKeyVerifier): void;
+  scheme(verify: ApiKeyVerifier): AuthScheme;
 }
 
 class ApiKeyAuthImpl implements ApiKeyAuth {
   readonly settings = new CallerSettings(ApiKeyAuthConfig);
 
-  install(verify: ApiKeyVerifier): void {
+  scheme(verify: ApiKeyVerifier): AuthScheme {
     if (typeof verify !== 'function') {
       throw new DeveloperError(
         'leyyo.security.api-key.no-verifier',
-        'apiKeyAuth.install needs a verifier',
+        'apiKeyAuth.scheme needs a verifier',
         {
           hint: 'Only the application knows its keys and how they are kept (hashed, never in clear).',
-          fix: 'Pass a verifier: apiKeyAuth.install(async (key) => ({ clientId: "partner-a" })).',
+          fix: 'Pass a verifier: apiKeyAuth.scheme(async (key) => ({ clientId: "partner-a" })).',
         },
       );
     }
@@ -58,10 +59,10 @@ class ApiKeyAuthImpl implements ApiKeyAuth {
         parameter: 'apiKey',
       });
     }
-    authSchemes.register('api-key', {
+    return {
       extract: (ctx) => this._extract(ctx),
       verify: (key, ctx) => this._verify(key, ctx, verify),
-    });
+    };
   }
 
   private _extract(ctx: HandlerContext): string | undefined {

@@ -15,6 +15,7 @@ import { securityMiddleware } from './stereotypes.ts';
 import { RecordAccessConfig } from './config/record-access.config.ts';
 import { recordMarking, type RecordMarkers } from './record-markers.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
+import { securityArea } from './security-area.ts';
 
 /** The operators the record conditions use; a subset of the filter operators of the stores. */
 export type RecordConditionOp =
@@ -58,21 +59,12 @@ export interface RecordSubject {
   readonly boundaries?: readonly Readonly<Record<string, readonly string[]>>[];
 }
 
-/** What a subject source is asked: the action, the record class and its markers. */
+/** What `recordSubject` of the security provider is asked: the action, the record class and its markers. */
 export interface RecordQuestion {
   readonly action: string;
   readonly cls: AnyClass;
   readonly markers: RecordMarkers;
 }
-
-/**
- * Gives the caller of the active call as the record rules see it: a subject, `'all'` when the
- * caller may act on every record (no record rule applies), or `'none'` when on no record (no
- * permission for the action on the entity).
- */
-export type RecordSubjectSource = (
-  question: RecordQuestion,
-) => RecordSubject | 'all' | 'none' | Promise<RecordSubject | 'all' | 'none'>;
 
 /** How a call reads records: lists and reports (`query`), or reads of one record (`record`). */
 export type RecordRead = 'query' | 'record';
@@ -83,11 +75,6 @@ export type RecordRead = 'query' | 'record';
  * no overlap with deny or a denying parent; and the classification and the boundaries.
  */
 export interface RecordAccess {
-  /**
-   * Sets the source of the caller, once at startup (the product's IAM client).
-   * @throws {DeveloperError} `leyyo.security.record.subject-set` when one is set.
-   */
-  useSubject(source: RecordSubjectSource): void;
   /**
    * Marks that a package applies the conditions to the reads (`@leyyo/security-entity`), once; at
    * start an `@AuthorizeQuery` or `@AuthorizeRecord` without it fails, so a filter is never
@@ -103,7 +90,8 @@ export interface RecordAccess {
    * no record. The subject source is asked for every class, and the record ACL (`allowTokens`,
    * `denyTokens`, the lineage) applies to every class; only the owner, the classification and the
    * boundaries need their markers.
-   * @throws {DeveloperError} `leyyo.security.record.no-subject` without a subject source.
+   * @throws {DeveloperError} `leyyo.security.provider.none`, `leyyo.security.provider.missing-hook`
+   * when no provider answers `recordSubject`.
    */
   conditions(
     action: string,
@@ -111,11 +99,12 @@ export interface RecordAccess {
   ): Promise<readonly RecordCondition[] | 'none' | undefined>;
   /**
    * Checks at start that the `@AuthorizeQuery` and `@AuthorizeRecord` of the registry have a
-   * subject source and an applier (a lifecycle extension calls it).
-   * @throws {DeveloperError} `leyyo.security.record.no-subject`, `leyyo.security.record.no-applier`.
+   * provider that answers `recordSubject` and an applier (a lifecycle extension calls it).
+   * @throws {DeveloperError} `leyyo.security.provider.none`,
+   * `leyyo.security.provider.missing-hook`, `leyyo.security.record.no-applier`.
    */
   verify(): void;
-  /** Forgets the source and the applier. Only for tests. */
+  /** Forgets the applier. Only for tests. */
   $testReset(): void;
 }
 
@@ -131,20 +120,12 @@ function anyOf(branches: readonly (readonly RecordCondition[])[]): RecordConditi
 }
 
 class RecordAccessImpl implements RecordAccess {
-  private _source: RecordSubjectSource | undefined;
   private _applier: string | undefined;
 
   constructor() {
     testResets.register('leyyo.security.record-access', () => {
       this.$testReset();
     });
-  }
-
-  useSubject(source: RecordSubjectSource): void {
-    if (this._source !== undefined) {
-      throw this._set('leyyo.security.record.subject-set', 'useSubject');
-    }
-    this._source = source;
   }
 
   useApplier(name: string): void {
@@ -162,11 +143,8 @@ class RecordAccessImpl implements RecordAccess {
     action: string,
     cls: AnyClass,
   ): Promise<readonly RecordCondition[] | 'none' | undefined> {
-    if (this._source === undefined) {
-      throw this._noSubject(cls.name);
-    }
     const markers = recordMarking.of(cls);
-    const subject = await this._source({ action, cls, markers });
+    const subject = await securityArea.get(cls.name).recordSubject({ action, cls, markers });
     if (subject === 'all' || subject === 'none') {
       return subject === 'all' ? undefined : 'none';
     }
@@ -190,9 +168,7 @@ class RecordAccessImpl implements RecordAccess {
       if (cls === undefined) {
         continue;
       }
-      if (this._source === undefined) {
-        throw this._noSubject(cls.name);
-      }
+      securityArea.requireHook(def, 'recordSubject', def.fqn.split('.').pop() ?? def.fqn);
       if (this._applier === undefined) {
         throw new DeveloperError(
           'leyyo.security.record.no-applier',
@@ -208,7 +184,6 @@ class RecordAccessImpl implements RecordAccess {
   }
 
   $testReset(): void {
-    this._source = undefined;
     this._applier = undefined;
   }
 
@@ -292,18 +267,6 @@ class RecordAccessImpl implements RecordAccess {
     return anyOf(branches);
   }
 
-  private _noSubject(where: string): DeveloperError {
-    return new DeveloperError(
-      'leyyo.security.record.no-subject',
-      'recordAccess has no subject source',
-      {
-        where,
-        hint: 'The record conditions are built from the caller as IAM sees it (tokens, parents, classifications, boundaries), which the product gives.',
-        fix: 'Set it at startup: recordAccess.useSubject(({ action, cls, markers }) => ...), from your IAM client.',
-      },
-    );
-  }
-
   private _set(key: string, method: string): DeveloperError {
     return new DeveloperError(key, `recordAccess.${method} is set already`, {
       hint: 'One source decides it for the whole process, so lists and reads never disagree.',
@@ -337,7 +300,7 @@ function authorizeDef(name: string, key: typeof QUERY_ACTION) {
             );
           }
         },
-        defaultCallback: (ctx: HandlerContext, action: string) => {
+        callback: (ctx: HandlerContext, action: string) => {
           ctx.set(key, action);
           return true;
         },

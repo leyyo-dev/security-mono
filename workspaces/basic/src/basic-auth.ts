@@ -1,6 +1,6 @@
 import { AUTH_CLAIMS, CALL_REQUEST, DeveloperError, type HandlerContext } from '@leyyo/core';
 import { caller, CallerSettings } from '@leyyo/caller';
-import { authSchemes, CredentialsInvalidError } from '@leyyo/security';
+import { CredentialsInvalidError, type AuthScheme } from '@leyyo/security';
 import { BasicAuthConfig } from './config/basic-auth.config.ts';
 
 /** Who a user and a password belong to, as the verifier of the application answers. */
@@ -18,37 +18,37 @@ export type BasicVerifier = (
   ctx: HandlerContext,
 ) => BasicIdentity | undefined | Promise<BasicIdentity | undefined>;
 
-/** The `basic` scheme of `authSchemes`. */
+/** Builds the `basic` scheme, given to the security provider: `.security({ schemes: { 'basic': ... } })`. */
 export interface BasicAuth {
   /** Settings in code, over `SECURITY_BASIC_*`. */
   readonly settings: CallerSettings<BasicAuthConfig>;
   /**
-   * Registers the `basic` scheme with the verifier of the application, once at startup. A wrong
-   * or malformed credential fails with `CredentialsInvalidError` (401); the password is never
-   * kept or logged.
-   * @throws {DeveloperError} `leyyo.security.auth.scheme-set` when `basic` is registered.
+   * The `basic` scheme with the verifier of the application, for `.security({ schemes: { basic:
+   * basicAuth.scheme(...) } })` of the security provider. A wrong or malformed credential fails
+   * with `CredentialsInvalidError` (401); the password is never kept or logged.
+   * @throws {DeveloperError} `leyyo.security.basic.no-verifier` without a verifier.
    */
-  install(verify: BasicVerifier): void;
+  scheme(verify: BasicVerifier): AuthScheme;
 }
 
 class BasicAuthImpl implements BasicAuth {
   readonly settings = new CallerSettings(BasicAuthConfig);
 
-  install(verify: BasicVerifier): void {
+  scheme(verify: BasicVerifier): AuthScheme {
     if (typeof verify !== 'function') {
       throw new DeveloperError(
         'leyyo.security.basic.no-verifier',
-        'basicAuth.install needs a verifier',
+        'basicAuth.scheme needs a verifier',
         {
           hint: 'Only the application knows its users and how their passwords are kept.',
-          fix: 'Pass a verifier: basicAuth.install(async (user, password) => ({ userId: user })).',
+          fix: 'Pass a verifier: basicAuth.scheme(async (user, password) => ({ userId: user })).',
         },
       );
     }
-    authSchemes.register('basic', {
+    return {
       extract: (ctx) => this._extract(ctx),
       verify: (credential, ctx) => this._verify(credential, ctx, verify),
-    });
+    };
   }
 
   private _extract(ctx: HandlerContext): string | undefined {

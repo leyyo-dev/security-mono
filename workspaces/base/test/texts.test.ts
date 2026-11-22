@@ -9,8 +9,8 @@ const en = JSON.parse(
   readFileSync(new URL('../src/assets/i18n/en.json', import.meta.url), 'utf8'),
 ) as Record<string, Record<string, unknown>>;
 
-describe('[5.1] en texts', () => {
-  test('[5.1.1] every exported error class has a text', () => {
+describe('en texts', () => {
+  test('[security-t116] every exported error class has a text', () => {
     const texts = en['leyyo.security.error'] ?? {};
     const exported: unknown[] = Object.values(security);
     const errors = exported.filter(
@@ -29,7 +29,7 @@ describe('[5.1] en texts', () => {
     }
   });
 
-  test('[5.1.2] every field operation is registered and has a text', () => {
+  test('[security-t117] every field operation is registered and has a text', () => {
     assert.equal(getFqn(security.FieldOperationItems), 'leyyo.security.FieldOperation');
     const texts = en['leyyo.security.FieldOperation'] ?? {};
     testMatch.same(Object.keys(texts).sort(), [...security.FieldOperationItems].sort());

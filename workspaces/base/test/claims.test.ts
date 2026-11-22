@@ -1,7 +1,7 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { AUTH_CLAIMS, registry, type AnyClass } from '@leyyo/core';
+import { AUTH_CLAIMS, Output, type AnyClass } from '@leyyo/core';
 import {
   AllowClaim,
   Authenticate,
@@ -11,13 +11,15 @@ import {
   RequireClaim,
   SkipClaim,
 } from '@leyyo/security';
-import { httpFixture, invokeHandler } from './support.ts';
+import { attachSecurity, httpFixture, invokeHandler } from './support.ts';
 
 const { Api, Get } = httpFixture('claims-test');
 
-registry.get(Authenticate).setCallback((ctx) => {
-  ctx.set(AUTH_CLAIMS, (ctx.raw as Record<string, unknown> | undefined) ?? {});
-  return true;
+attachSecurity({
+  authenticate: (ctx) => {
+    ctx.set(AUTH_CLAIMS, (ctx.raw as Record<string, unknown> | undefined) ?? {});
+    return true;
+  },
 });
 
 @Api()
@@ -27,6 +29,7 @@ class ClaimApi {
   @Get('/a')
   @DenyClaim('env', 'sandbox')
   @AllowClaim('address.country', 'TR')
+  @Output('string')
   a(): string {
     return 'a';
   }
@@ -34,12 +37,14 @@ class ClaimApi {
   @Get('/b')
   @RequireClaim('employee_no')
   @CheckClaim('age', (v) => typeof v === 'number' && v >= 18)
+  @Output('string')
   b(): string {
     return 'b';
   }
 
   @Get('/c')
   @SkipClaim('tier')
+  @Output('string')
   c(): string {
     return 'c';
   }
@@ -49,8 +54,8 @@ function run(member: string, claims: Record<string, unknown>, cls: AnyClass = Cl
   return invokeHandler(cls, member, claims);
 }
 
-describe('[9.1] claim rules', () => {
-  test('[9.1.1] values OR-ed, decorators AND-ed, nested and list claims, a deny refuses', async () => {
+describe('claim rules', () => {
+  test('[security-t33] values OR-ed, decorators AND-ed, nested and list claims, a deny refuses', async () => {
     const ok = { tier: 'gold', address: { country: 'TR' }, env: 'prod' };
     testMatch.like(await run('a', ok), { ok: true });
     testMatch.like(await run('a', { ...ok, tier: ['silver', 'platinum'] }), { ok: true });
@@ -65,7 +70,7 @@ describe('[9.1] claim rules', () => {
     testMatch.like(await run('a', { tier: 'gold', env: 'prod' }), { status: 403 });
   });
 
-  test('[9.1.2] strict equality, a needed claim and a test; a missing claim fails', async () => {
+  test('[security-t34] strict equality, a needed claim and a test; a missing claim fails', async () => {
     testMatch.like(await run('a', { tier: 'gold', address: { country: 'tr' } }), {
       status: 403,
     });
@@ -78,11 +83,11 @@ describe('[9.1] claim rules', () => {
     });
   });
 
-  test('[9.1.3] @SkipClaim cancels the class rule of one claim', async () => {
+  test('[security-t35] @SkipClaim cancels the class rule of one claim', async () => {
     testMatch.like(await run('c', {}), { ok: true });
   });
 
-  test('[9.1.4] a rule needs a name and, to compare, values', () => {
+  test('[security-t36] a rule needs a name and, to compare, values', () => {
     assert.throws(
       () => AllowClaim('tier'),
       testMatch.error({ code: 'leyyo.security.claim.no-values' }),
@@ -94,8 +99,8 @@ describe('[9.1] claim rules', () => {
   });
 });
 
-describe('[9.2] claim texts', () => {
-  test('[9.2.1] a text alone or the texts of a list; empty texts and other types are left out', () => {
+describe('claim texts', () => {
+  test('[security-t37] a text alone or the texts of a list; empty texts and other types are left out', () => {
     testMatch.same(claimTexts.of('a'), ['a']);
     testMatch.same(claimTexts.of(''), []);
     testMatch.same(claimTexts.of(['a', 1, '', 'b']), ['a', 'b']);

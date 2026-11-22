@@ -19,6 +19,8 @@ import {
 } from '@leyyo/core';
 import { facetResolution, facetsOf } from './facet-resolution.ts';
 import { permissionEvaluation, resourceOf, type PermissionScope } from './permission-evaluation.ts';
+import { securityArea } from './security-area.ts';
+import { SecurityProvider } from './security-provider.ts';
 import { accessRule } from './stereotypes.ts';
 import { FieldOperationItems, type FieldOperation } from './field-operation.ts';
 import { FieldAccessDeniedError } from './errors/field-access-denied.error.ts';
@@ -481,17 +483,22 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
       }
     }
     const resource = resourceOf(cls);
-    const roles = caller.find(ROLES) ?? [];
-    const groups = caller.find(GROUPS) ?? [];
-    // Permissions as `@HasPermission` decides them; roles and groups are names.
-    const matches = (rule: FieldAccessRule): boolean =>
-      (rule.permission ?? []).some((v) => permissionEvaluation.allows(v, resource, caller)) ||
-      (rule.role ?? []).some((v) => roles.includes(v)) ||
-      (rule.group ?? []).some((v) => groups.includes(v));
-    if ((rules.deny.get(op) ?? []).some(matches)) {
+    // As the rules of the endpoints decide them: the provider's answers, its defaults without one.
+    const security = securityArea.find() ?? SecurityProvider.prototype;
+    const holds = (rule: FieldAccessRule, isDeny: boolean): boolean =>
+      (rule.permission ?? []).some((v) =>
+        isDeny
+          ? permissionEvaluation.denies(v, resource, caller)
+          : permissionEvaluation.allows(v, resource, caller),
+      ) ||
+      (rule.role !== undefined &&
+        (isDeny ? security.denyRole(rule.role, caller) : security.hasRole(rule.role, caller))) ||
+      (rule.group !== undefined &&
+        (isDeny ? security.denyGroup(rule.group, caller) : security.hasGroup(rule.group, caller)));
+    if ((rules.deny.get(op) ?? []).some((r) => holds(r, true))) {
       return false;
     }
-    return (rules.allow.get(op) ?? []).every(matches);
+    return (rules.allow.get(op) ?? []).every((r) => holds(r, false));
   }
 
   /**
