@@ -72,6 +72,15 @@ export interface PolicyView<R> {
   filter<T extends R>(action: string, records: readonly T[], subject?: PolicySubject): Promise<T[]>;
 }
 
+/**
+ * Finds the policy of a record and runs its rules. Policy instances come from the container,
+ * the global one by default.
+ */
+export interface PolicyEngine extends PolicyView<object> {
+  for<R>(recordClass: abstract new (...args: never[]) => R): PolicyView<R>;
+  policyOf(recordClass: AnyClass): AnyClass;
+}
+
 const policyDef = builtin('leyyo.security.Policy', () =>
   registry.define<AnyClass>({
     fqn: 'leyyo.security.Policy',
@@ -172,11 +181,7 @@ interface Decision {
   readonly rule: string | undefined;
 }
 
-/**
- * Finds the policy of a record and runs its rules. Policy instances come from the container,
- * the global one by default.
- */
-export class PolicyEngine implements PolicyView<object> {
+class PolicyEngineImpl implements PolicyEngine {
   private readonly _container: () => Container;
 
   /** Takes where policy instances come from; the global container by default. */
@@ -371,7 +376,7 @@ export class PolicyEngine implements PolicyView<object> {
 }
 
 /** The policy engine of the process. */
-export const policy = new PolicyEngine();
+export const policy: PolicyEngine = new PolicyEngineImpl();
 
 const loadSubjectDef = builtin('leyyo.security.LoadSubject', () =>
   securityMiddleware(

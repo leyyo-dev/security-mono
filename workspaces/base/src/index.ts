@@ -22,7 +22,7 @@ export {
   LoadSubject,
   Policy,
   policy,
-  PolicyEngine,
+  type PolicyEngine,
   SUBJECT,
   type AuthorizeOptions,
   type PolicySubject,
