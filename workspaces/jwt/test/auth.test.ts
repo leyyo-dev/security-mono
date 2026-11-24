@@ -42,7 +42,7 @@ class Probe {
 }
 
 const SECRET = 'a-test-secret-of-at-least-32-bytes!!';
-const ISS = 'https://id.leyyo.net';
+const ISS = 'https://id.leyyo.dev';
 const AUD = 'orders';
 /** The issuer and the audience every verification needs outside a local run. */
 const TRUST = { issuers: [ISS], audiences: [AUD] };

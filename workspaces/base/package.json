@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "The security of a Leyyo service: the security decorators, record policies and field rules",
   "keywords": [
     "leyyo",
@@ -8,13 +8,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/security-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/security-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/security-mono/issues"
+    "url": "https://github.com/leyyo-dev/security-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/security-mono.git",
+    "url": "git+https://github.com/leyyo-dev/security-mono.git",
     "directory": "workspaces/base"
   },
   "license": "ISC",

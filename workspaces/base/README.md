@@ -42,7 +42,7 @@ answers every security decorator that needs code. Attaching it also makes `field
 import { JwtSecurityProvider } from '@leyyo/security-jwt';
 
 JwtSecurityProvider.create()
-  .jwt({ issuers: ['https://id.leyyo.net'], audiences: ['orders'] })
+  .jwt({ issuers: ['https://id.leyyo.dev'], audiences: ['orders'] })
   .security({ defaultSchemes: ['jwt'] })
   .attach();
 ```

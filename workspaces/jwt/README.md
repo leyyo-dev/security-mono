@@ -75,7 +75,7 @@ compiled; nothing is set on import:
 import { JwtSecurityProvider } from '@leyyo/security-jwt';
 
 JwtSecurityProvider.create()
-  .jwt({ issuers: ['https://id.leyyo.net'], audiences: ['orders'] }) // over SECURITY_JWT_*
+  .jwt({ issuers: ['https://id.leyyo.dev'], audiences: ['orders'] }) // over SECURITY_JWT_*
   .security({ defaultSchemes: ['jwt'] }) // the schemes of a bare @Authenticate()
   .attach();
 ```
@@ -177,6 +177,6 @@ after the config is loaded.
 | `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp`, `nbf` and `iat`                                                 |
 | `SECURITY_JWT_GROUPS_CLAIM`            | empty           | the claim of the user groups; empty: groups come with the permissions (`@LoadPermissions`)          |
 
-In code: `.jwt({ issuers: ['https://id.leyyo.net'] })` of the setup; code wins over the
+In code: `.jwt({ issuers: ['https://id.leyyo.dev'] })` of the setup; code wins over the
 environment. `provider.get(JwtSecurityProvider).verify(token)` verifies a token outside a call
 too, and `settings.current` gives the settings in effect.
