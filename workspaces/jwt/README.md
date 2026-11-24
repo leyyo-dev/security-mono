@@ -117,7 +117,8 @@ headers refused. A provider built on it
 overrides `isSessionRevoked(sid)` and `isTokenRevoked(jti)` (both `false` by default) to refuse
 ended sessions and revoked or used tokens with `TokenRevokedError` (401).
 
-A call without the header gets 401. A token that cannot be accepted fails the call with its own
+A call without the header gets 401. Every 401 of `@Authenticate` asks with `WWW-Authenticate:
+Bearer` (RFC 6750 3), among the challenges of the other schemes it tried. A token that cannot be accepted fails the call with its own
 error, all 401: `TokenExpiredError` (the front end refreshes and calls again) or
 `TokenInvalidError` (malformed, a wrong signature, `iss`, `aud`, `nbf` or the client). A key set
 that cannot be fetched or read (a status other than 200, no JSON, no key set, a network error,

@@ -1,7 +1,15 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { asl, AUTH_CLAIMS, AUTH_SCHEME, CALL_REQUEST, HandlerContext, registry } from '@leyyo/core';
+import {
+  asl,
+  AUTH_CLAIMS,
+  AUTH_SCHEME,
+  CALL_REQUEST,
+  HandlerContext,
+  registry,
+  UnauthorizedError,
+} from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { Authenticate, CredentialsInvalidError, PlainSecurityProvider } from '@leyyo/security';
 import { basicAuth, type BasicVerifier } from '@leyyo/security-basic';
@@ -32,7 +40,16 @@ async function authenticate(headers: Record<string, string>) {
       raw: undefined,
     });
     ctx.setLocal(CALL_REQUEST, { query: {}, headers });
-    const ok = await registry.get(Authenticate).invoke(ctx, ['basic']);
+    // No credential of the schemes is a 401 with their challenges (WWW-Authenticate).
+    const ok = await registry
+      .get(Authenticate)
+      .invoke(ctx, ['basic'])
+      .catch((e: unknown) => {
+        if (e instanceof UnauthorizedError && e.constructor === UnauthorizedError) {
+          return false;
+        }
+        throw e;
+      });
     return {
       ok,
       scheme: ctx.find(AUTH_SCHEME),
@@ -73,5 +90,15 @@ describe('the basic scheme', () => {
       },
       testMatch.error({ code: 'leyyo.security.basic.no-verifier' }),
     );
+  });
+  test('[security-t179] the scheme asks with Basic, its realm quoted and UTF-8', () => {
+    const basic = basicAuth.scheme(verify);
+    assert.equal(basic.challenge?.(), 'Basic realm="api", charset="UTF-8"');
+    basicAuth.settings.configure({ realm: 'Velo "shop"' });
+    try {
+      assert.equal(basic.challenge(), 'Basic realm="Velo \\"shop\\"", charset="UTF-8"');
+    } finally {
+      basicAuth.settings.$testReset();
+    }
   });
 });

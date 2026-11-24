@@ -4,6 +4,7 @@ import { testMatch } from '@leyyo/core/testing';
 import {
   AUTH_CLAIMS,
   Container,
+  errorHeaders,
   lifecycleExtensions,
   Output,
   provider,
@@ -75,6 +76,38 @@ describe('authentication schemes', () => {
       status: 400,
       body: { name: 'leyyo.security.MultipleCredentialsError' },
     });
+  });
+
+  test('[security-t178] every 401 asks with the challenges of the schemes tried, in their order', async () => {
+    const challenged = {
+      jwt: { ...scheme('jwt'), challenge: () => 'Bearer' },
+      'api-key': scheme('api-key'),
+      basic: { ...scheme('basic'), challenge: () => 'Basic realm="api", charset="UTF-8"' },
+    };
+    attachSecurity({}, { schemes: challenged });
+    const header = (result: unknown): string | undefined =>
+      errorHeaders.of((result as { error?: unknown }).error)?.['WWW-Authenticate'];
+    // No credential: the core's failure of the check, with the challenges.
+    const none = await run('both', {});
+    testMatch.like(none, {
+      status: 401,
+      body: {
+        name: 'leyyo.core.UnauthorizedError',
+        params: { middleware: 'leyyo.security.Authenticate' },
+      },
+    });
+    assert.equal(header(none), 'Bearer');
+    // A refused credential keeps its own error and asks again; a scheme without one adds nothing.
+    const refused = await run('both', { 'api-key': 'bad' });
+    testMatch.like(refused, {
+      status: 401,
+      body: { name: 'leyyo.security.CredentialsInvalidError' },
+    });
+    assert.equal(header(refused), 'Bearer');
+    attachSecurity({}, { schemes: challenged, defaultSchemes: ['jwt', 'basic'] });
+    assert.equal(header(await run('plain', {})), 'Bearer, Basic realm="api", charset="UTF-8"');
+    attachSecurity({}, { schemes: { 'api-key': scheme('api-key') }, defaultSchemes: ['api-key'] });
+    assert.equal(header(await run('plain', {})), undefined);
   });
 
   test('[security-t101] an invalid credential never falls through to the next scheme', async () => {

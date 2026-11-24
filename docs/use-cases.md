@@ -42,7 +42,8 @@ class FeedController {}
 - `AUTH_SCHEME` says which scheme the call used, for logs and later rules.
 - A scheme name the provider does not have fails at start
   (`leyyo.security.auth.unknown-scheme`), not on the first call.
-- An own scheme is one more entry of `.security({ schemes: { name: { extract, verify } } })`.
+- An own scheme is one more entry of
+  `.security({ schemes: { name: { extract, verify, challenge? } } })`.
 
 **security-u12**
 
@@ -420,6 +421,43 @@ AcmeSecurityProvider.create()
 - The callbacks of the decorators are fixed: an application cannot replace one by `setCallback`.
 
 **security-u25**
+
+## A 401 tells the client how to sign in
+
+**Situation.** A client, a browser or a tool calls a route without a credential, or with one that
+is refused. HTTP says a 401 names how to authenticate in `WWW-Authenticate` (RFC 9110 11.6.1): a
+browser opens its sign-in box for `Basic`, an OAuth client knows to send a bearer token, and a
+route that takes several schemes names each of them.
+
+**In NestJS.** `UnauthorizedException` answers `{ statusCode, message }` with no
+`WWW-Authenticate`. `AuthGuard` of `@nestjs/passport` calls Passport with a callback, so Passport's
+own challenge header is never written either; a team that wants it sets the header itself, in
+`handleRequest` or an exception filter, for each scheme.
+
+**What Leyyo offers.** Every 401 of `@Authenticate` (no credential, or one a scheme refused)
+carries `WWW-Authenticate` with the challenges of the schemes it tried, comma-joined in their
+order: `jwt` asks with `Bearer` (RFC 6750 3), `basic` with `Basic realm="api", charset="UTF-8"`
+(RFC 7617 2, the realm from `SECURITY_BASIC_REALM`, quoted). API keys have no standard challenge
+and add none; an own scheme gives its challenge with `challenge()`.
+
+```ts
+@Controller()
+@Authenticate('jwt', 'basic')
+class ReportController {}
+// A call without a credential:
+// HTTP/1.1 401 leyyo.core.UnauthorizedError
+// WWW-Authenticate: Bearer, Basic realm="api", charset="UTF-8"
+```
+
+**What it brings.**
+
+- Clients learn how to sign in from the answer, as HTTP expects, with nothing written per route.
+- The no-credential 401 stays the same `leyyo.core.UnauthorizedError`, and a refused credential
+  keeps its scheme's error; only the header is added.
+- The header lives beside the error (`errorHeaders` of `@leyyo/core`), never in its params, so it
+  is never shown, logged or put in the body; any code can ask an answer for a header the same way.
+
+**security-u181** security-t178, security-t179, security-t180
 
 ## Passport strategies and claims mappers (planned, todo [5])
 

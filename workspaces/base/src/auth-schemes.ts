@@ -1,6 +1,9 @@
 import {
   AUTH_SCHEME,
   DeveloperError,
+  BaseError,
+  errorHeaders,
+  UnauthorizedError,
   lifecycleExtensions,
   pipeline,
   registry,
@@ -22,6 +25,13 @@ export interface AuthScheme {
    * values); throws the scheme's error (401) when it cannot be accepted.
    */
   verify(credential: string, ctx: HandlerContext): void | Promise<void>;
+  /**
+   * The challenge of the scheme in `WWW-Authenticate` (`Bearer`, `Basic realm="api",
+   * charset="UTF-8"`), sent with every 401 of `@Authenticate` among the challenges of the schemes
+   * it tried; `undefined` (or left out) for a scheme without a standard one, such as an API key.
+   * @see RFC 9110 11.6.1
+   */
+  challenge?(): string | undefined;
 }
 
 /**
@@ -30,9 +40,11 @@ export interface AuthScheme {
  */
 export interface AuthSchemes {
   /**
-   * Authenticates the call with the first scheme whose credential it carries: `false` when it
-   * carries none (401), the scheme's error when the credential is invalid; an invalid credential
-   * never falls through to the next scheme. No names: the provider's `defaultSchemes`.
+   * Authenticates the call with the first scheme whose credential it carries: `UnauthorizedError`
+   * (401) when it carries none, the scheme's error when the credential is invalid; an invalid
+   * credential never falls through to the next scheme. Every 401 carries `WWW-Authenticate` with
+   * the challenges of the schemes tried (`errorHeaders`). No names: the provider's `defaultSchemes`.
+   * @throws {UnauthorizedError} when the call carries no credential of the schemes.
    * @throws {MultipleCredentialsError} when it carries credentials of several schemes.
    * @throws {DeveloperError} `leyyo.security.auth.unknown-scheme` for a name without a scheme,
    * `leyyo.security.provider.none` without a provider.
@@ -52,7 +64,8 @@ class AuthSchemesImpl implements AuthSchemes {
   async authenticate(ctx: HandlerContext, names: readonly string[]): Promise<boolean> {
     const security = securityArea.get(ctx.host.name);
     const found: [string, AuthScheme, string][] = [];
-    for (const name of names.length === 0 ? security.defaultSchemes : names) {
+    const tried = names.length === 0 ? security.defaultSchemes : names;
+    for (const name of tried) {
       const scheme = this._get(security, name, ctx.host.name);
       const credential = scheme.extract(ctx);
       if (credential !== undefined) {
@@ -61,15 +74,37 @@ class AuthSchemesImpl implements AuthSchemes {
     }
     const first = found[0];
     if (first === undefined) {
-      return false;
+      // The same error as the check's own failure (`false`), with the challenges of the schemes.
+      throw this._challenged(new UnauthorizedError({ middleware: AUTHENTICATE }), security, tried);
     }
     if (found.length > 1) {
       throw new MultipleCredentialsError({ schemes: found.map(([n]) => n).join(',') });
     }
     const [name, scheme, credential] = first;
-    await scheme.verify(credential, ctx);
+    try {
+      await scheme.verify(credential, ctx);
+    } catch (e) {
+      // A refused credential (401) asks again in the schemes of the route.
+      throw e instanceof BaseError && e.params['$status'] === 401
+        ? this._challenged(e, security, tried)
+        : e;
+    }
     ctx.set(AUTH_SCHEME, name);
     return true;
+  }
+
+  /** `error` with `WWW-Authenticate` of the schemes tried, when any of them has a challenge. */
+  private _challenged<E extends object>(
+    error: E,
+    security: SecurityProvider,
+    names: readonly string[],
+  ): E {
+    const challenges = names
+      .map((n) => security.schemeMap.get(n)?.challenge?.())
+      .filter((c): c is string => c !== undefined && c !== '');
+    return challenges.length === 0
+      ? error
+      : errorHeaders.set(error, { 'WWW-Authenticate': challenges.join(', ') });
   }
 
   verify(): void {

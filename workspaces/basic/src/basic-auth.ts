@@ -48,7 +48,14 @@ class BasicAuthImpl implements BasicAuth {
     return {
       extract: (ctx) => this._extract(ctx),
       verify: (credential, ctx) => this._verify(credential, ctx, verify),
+      challenge: () => this._challenge(),
     };
+  }
+
+  /** `Basic realm="...", charset="UTF-8"`, the realm quoted. */
+  private _challenge(): string {
+    const realm = (this.settings.current?.realm ?? 'api').replace(/["\\]/g, '\\$&');
+    return `Basic realm="${realm}", charset="UTF-8"`;
   }
 
   private _extract(ctx: HandlerContext): string | undefined {

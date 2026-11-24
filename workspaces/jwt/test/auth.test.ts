@@ -17,6 +17,7 @@ import {
   provider,
   registry,
   ServiceUnavailableError,
+  UnauthorizedError,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
@@ -82,7 +83,16 @@ async function authenticate(
       raw: undefined,
     });
     ctx.setLocal(CALL_REQUEST, { query: {}, headers: {}, ...given });
-    const ok = await registry.get(Authenticate).invoke(ctx, undefined);
+    // No credential of the schemes is a 401 with their challenges (WWW-Authenticate).
+    const ok = await registry
+      .get(Authenticate)
+      .invoke(ctx, undefined)
+      .catch((e: unknown) => {
+        if (e instanceof UnauthorizedError && e.constructor === UnauthorizedError) {
+          return false;
+        }
+        throw e;
+      });
     return {
       ok,
       claims: ctx.find(AUTH_CLAIMS),
@@ -591,5 +601,8 @@ describe('required trust settings', () => {
       );
       return true;
     });
+  });
+  test('[security-t180] the jwt scheme asks with Bearer', () => {
+    assert.equal(jwtAuth.schemes()['jwt']?.challenge?.(), 'Bearer');
   });
 });

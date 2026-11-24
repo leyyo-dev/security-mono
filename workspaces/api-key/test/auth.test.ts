@@ -9,6 +9,7 @@ import {
   HandlerContext,
   registry,
   type CallRequest,
+  UnauthorizedError,
 } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
 import { Authenticate, CredentialsInvalidError, PlainSecurityProvider } from '@leyyo/security';
@@ -40,7 +41,16 @@ async function authenticate(given: CallRequest) {
       raw: undefined,
     });
     ctx.setLocal(CALL_REQUEST, given);
-    const ok = await registry.get(Authenticate).invoke(ctx, ['api-key']);
+    // No credential of the schemes is a 401 with their challenges (WWW-Authenticate).
+    const ok = await registry
+      .get(Authenticate)
+      .invoke(ctx, ['api-key'])
+      .catch((e: unknown) => {
+        if (e instanceof UnauthorizedError && e.constructor === UnauthorizedError) {
+          return false;
+        }
+        throw e;
+      });
     return {
       ok,
       scheme: ctx.find(AUTH_SCHEME),

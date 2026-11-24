@@ -129,6 +129,8 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
       jwt: {
         extract: (ctx) => this._extract(ctx),
         verify: (token, ctx) => this._authenticate(token, ctx),
+        // RFC 6750 3: a bearer token is asked for with `Bearer`.
+        challenge: () => 'Bearer',
       },
     };
   }
