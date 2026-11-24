@@ -224,6 +224,19 @@ describe('decorators', () => {
     recordAccess.verify();
   });
 
+  test('[security-t182] the applier is set once', () => {
+    recordAccess.useApplier('test');
+    assert.throws(
+      () => {
+        recordAccess.useApplier('other');
+      },
+      testMatch.error({
+        code: 'leyyo.security.record.applier-set',
+        message: 'recordAccess.useApplier is set already',
+      }),
+    );
+  });
+
   test('[security-t96] an action is needed', () => {
     assert.throws(
       () => AuthorizeQuery(' '),

@@ -373,11 +373,15 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
     let keySet = this._keySets.get(key);
     if (keySet === undefined) {
       if (!URL.canParse(settings.jwksUrl)) {
-        throw new DeveloperError('leyyo.security.jwt.invalid-jwks-url', {
-          jwksUrl: settings.jwksUrl,
-          hint: 'The key set is fetched from SECURITY_JWT_JWKS_URL, so it must be an absolute URL.',
-          fix: 'Set SECURITY_JWT_JWKS_URL to the full address of the key set, with its scheme and host: https://<identity provider>/.well-known/jwks.json.',
-        });
+        throw new DeveloperError(
+          'leyyo.security.jwt.invalid-jwks-url',
+          `The JWKS URL is an absolute URL, not ${settings.jwksUrl}`,
+          {
+            jwksUrl: settings.jwksUrl,
+            hint: 'The key set is fetched from SECURITY_JWT_JWKS_URL, so it must be an absolute URL.',
+            fix: 'Set SECURITY_JWT_JWKS_URL to the full address of the key set, with its scheme and host: https://<identity provider>/.well-known/jwks.json.',
+          },
+        );
       }
       keySet = new RemoteKeySet(new URL(settings.jwksUrl), {
         timeoutMs: settings.jwksTimeoutMs,

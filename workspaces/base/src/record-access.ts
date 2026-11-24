@@ -130,7 +130,15 @@ class RecordAccessImpl implements RecordAccess {
 
   useApplier(name: string): void {
     if (this._applier !== undefined) {
-      throw this._set('leyyo.security.record.applier-set', 'useApplier');
+      throw new DeveloperError(
+        'leyyo.security.record.applier-set',
+        'recordAccess.useApplier is set already',
+        {
+          applier: this._applier,
+          hint: 'One source decides it for the whole process, so lists and reads never disagree.',
+          fix: 'Keep one recordAccess.useApplier(...), in the startup code or in one package.',
+        },
+      );
     }
     this._applier = name;
   }
@@ -265,13 +273,6 @@ class RecordAccessImpl implements RecordAccess {
       branches.push(branch);
     }
     return anyOf(branches);
-  }
-
-  private _set(key: string, method: string): DeveloperError {
-    return new DeveloperError(key, `recordAccess.${method} is set already`, {
-      hint: 'One source decides it for the whole process, so lists and reads never disagree.',
-      fix: `Keep one recordAccess.${method}(...), in the startup code or in one package.`,
-    });
   }
 }
 
