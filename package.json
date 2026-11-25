@@ -28,7 +28,7 @@
     "workspaces/api-key"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "npm run build --workspaces",
