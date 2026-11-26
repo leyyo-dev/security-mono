@@ -172,16 +172,19 @@ export const RequireScope = requireScopeDef.factory((...scopes: string[]) =>
   requireScopeDef.decorate(scopes),
 );
 
-/** Writes the lists IAM granted the caller; a list left out is not written. */
+/**
+ * Writes the lists IAM granted the caller. A list left out is written empty, so after a load no
+ * list is missing (a missing one means the grants were never loaded, which the deny rules refuse);
+ * only the groups a scheme wrote from the token (`groupsClaim` of the JWT scheme) stay as they are
+ * when the grants leave them out.
+ */
 function writeGrants(ctx: HandlerContext, grants: CallerGrants): void {
-  if (grants.permissions !== undefined) {
-    ctx.set(PERMISSIONS, Object.freeze([...grants.permissions]));
-  }
-  if (grants.roles !== undefined) {
-    ctx.set(ROLES, Object.freeze([...grants.roles]));
-  }
+  ctx.set(PERMISSIONS, Object.freeze([...(grants.permissions ?? [])]));
+  ctx.set(ROLES, Object.freeze([...(grants.roles ?? [])]));
   if (grants.groups !== undefined) {
     ctx.set(GROUPS, Object.freeze([...grants.groups]));
+  } else if (ctx.find(GROUPS) === undefined) {
+    ctx.set(GROUPS, Object.freeze([]));
   }
 }
 
@@ -408,21 +411,10 @@ function callerRules(): readonly DecoratorRef[] {
  */
 function verifyAuthentication(): void {
   const authenticate = registry.get(Authenticate);
-  const opens = registry.get(Public);
-  const isAppWide = pipeline.middleware.some((m) => m.def === authenticate);
   for (const rule of callerRules()) {
     for (const cls of registry.classesBy(rule)) {
-      const has = (member: string | undefined): boolean =>
-        registry.decoratorsOf(cls, { def: authenticate }).some((e) => e.member === member);
-      const isPublic = (member: string | undefined): boolean =>
-        registry.decoratorsOf(cls, { def: opens }).some((e) => e.member === member);
-      const isClassCovered = has(undefined) || (isAppWide && !isPublic(undefined));
       for (const { member } of registry.decoratorsOf(cls, { def: rule })) {
-        const isCovered =
-          member === undefined
-            ? isClassCovered
-            : has(member) || (!isPublic(member) && isClassCovered);
-        if (!isCovered) {
+        if (!chainHas(authenticate, cls, member)) {
           const where = member === undefined ? cls.name : `${cls.name}.${member}`;
           throw new DeveloperError(
             'leyyo.security.auth.no-authentication',
@@ -440,8 +432,78 @@ function verifyAuthentication(): void {
   }
 }
 
-// At start: a rule on the caller's grants never runs without authentication, and the grants
-// come from a provider that answers them.
+/**
+ * Whether the chain of a rule on `member` of `cls` (`undefined`: on the class) holds `def`: on the
+ * method, on the class, or in the global `pipeline` (app), with `@Public` dropping the app (on a
+ * class) or the app and the class (on a method).
+ */
+function chainHas(
+  def: DecoratorRef,
+  cls: Parameters<typeof registry.decoratorsOf>[0],
+  member: string | undefined,
+): boolean {
+  const opens = registry.get(Public);
+  const has = (m: string | undefined): boolean =>
+    registry.decoratorsOf(cls, { def }).some((e) => e.member === m);
+  const isPublic = (m: string | undefined): boolean =>
+    registry.decoratorsOf(cls, { def: opens }).some((e) => e.member === m);
+  const isAppWide = pipeline.middleware.some((m) => m.def === def);
+  const isClassCovered = has(undefined) || (isAppWide && !isPublic(undefined));
+  return member === undefined
+    ? isClassCovered
+    : has(member) || (!isPublic(member) && isClassCovered);
+}
+
+/** The rules that read the grants `@LoadPermissions` writes. */
+const GRANT_RULES = [
+  'leyyo.security.HasPermission',
+  'leyyo.security.DenyPermission',
+  'leyyo.security.HasRole',
+  'leyyo.security.DenyRole',
+  'leyyo.security.HasGroup',
+  'leyyo.security.DenyGroup',
+];
+/** The rules that read only `GROUPS`, which a scheme may write from the token. */
+const GROUP_RULES = ['leyyo.security.HasGroup', 'leyyo.security.DenyGroup'];
+
+/**
+ * Checks at start that every permission, role and group rule has `@LoadPermissions` in its chain
+ * (as `verifyAuthentication` reads the chain). Without it the grants are never loaded: a `Has*`
+ * rule refuses everyone, a `Deny*` rule would let everyone through. The group rules need it only
+ * when no scheme writes the groups from the token (`groupsFromToken` of the provider).
+ * @throws {DeveloperError} `leyyo.security.auth.no-grants`.
+ */
+function verifyGrants(): void {
+  const load = registry.get(LoadPermissions);
+  const isGroupsFromToken = securityArea.find()?.groupsFromToken() === true;
+  const rules = registry
+    .definitions({ tags: ['security'] })
+    .filter(
+      (d) => GRANT_RULES.includes(d.fqn) && !(isGroupsFromToken && GROUP_RULES.includes(d.fqn)),
+    );
+  for (const rule of rules) {
+    for (const cls of registry.classesBy(rule)) {
+      for (const { member } of registry.decoratorsOf(cls, { def: rule })) {
+        if (!chainHas(load, cls, member)) {
+          const where = member === undefined ? cls.name : `${cls.name}.${member}`;
+          throw new DeveloperError(
+            'leyyo.security.auth.no-grants',
+            `${where} checks the caller's grants but does not load them`,
+            {
+              where,
+              rule: rule.fqn,
+              hint: 'Permissions, roles and groups are written by @LoadPermissions; without it in the chain a @Has* rule refuses every caller and a @Deny* rule lets every caller through.',
+              fix: `Put @LoadPermissions() on ${cls.name} (or on the method), or add it for the app: pipeline.use(registry.get(LoadPermissions)).`,
+            },
+          );
+        }
+      }
+    }
+  }
+}
+
+// At start: a rule on the caller's grants never runs without authentication or without its
+// grants loaded, and the grants come from a provider that answers them.
 lifecycleExtensions.add({
   name: 'leyyo.security.Authenticate',
   // Before the bootstrap hooks, where the servers compile their handlers; after the app's own
@@ -455,6 +517,7 @@ lifecycleExtensions.add({
   },
   attach: () => {
     verifyAuthentication();
+    verifyGrants();
     securityArea.requireHook(registry.get(LoadPermissions), 'loadPermissions', 'LoadPermissions');
     return () => undefined;
   },

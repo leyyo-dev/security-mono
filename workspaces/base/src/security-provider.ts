@@ -1,4 +1,5 @@
 import {
+  AUTH_SCHEME,
   config,
   DeveloperError,
   GROUPS,
@@ -35,7 +36,10 @@ export interface SecuritySetupOptions {
   readonly security?: SecurityOptions;
 }
 
-/** What IAM grants the caller, answered by `loadPermissions`; a list left out is not written. */
+/**
+ * What IAM grants the caller, answered by `loadPermissions`; a list left out is written empty
+ * (the groups keep what a scheme wrote from the token).
+ */
 export interface CallerGrants {
   /** Written to `PERMISSIONS`. */
   readonly permissions?: readonly string[];
@@ -151,8 +155,18 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
     );
   }
 
-  /** `@DenyPermission`: whether the caller holds the denied permission; `hasPermission` by default. */
+  /**
+   * `@DenyPermission` and the `permission` of `@Deny*` field rules: whether the caller holds the
+   * denied permission; `hasPermission` by default. With the default `hasPermission`, an
+   * authenticated caller whose `PERMISSIONS` were never loaded is a developer error, not a caller
+   * without the permission: a deny must not pass because nothing was read. The field rules catch
+   * it and deny the field (`fieldAccess`); an endpoint rule answers 500.
+   * @throws {DeveloperError} `leyyo.security.auth.grants-not-loaded`.
+   */
   denyPermission(action: string, resource: string | undefined, scope: PermissionScope): boolean {
+    if (this.hasPermission === SecurityProvider.prototype.hasPermission) {
+      this._requireLoaded(PERMISSIONS, scope, 'DenyPermission', 'hasPermission');
+    }
     return this.hasPermission(action, resource, scope);
   }
 
@@ -162,8 +176,16 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
     return roles.some((r) => held.includes(r));
   }
 
-  /** `@DenyRole`: whether the caller holds one of the denied roles; `hasRole` by default. */
+  /**
+   * `@DenyRole` and the `role` of `@Deny*` field rules: whether the caller holds one of the denied
+   * roles; `hasRole` by default, which refuses an authenticated caller whose `ROLES` were never
+   * loaded, like `denyPermission`.
+   * @throws {DeveloperError} `leyyo.security.auth.grants-not-loaded`.
+   */
   denyRole(roles: readonly string[], scope: PermissionScope): boolean {
+    if (this.hasRole === SecurityProvider.prototype.hasRole) {
+      this._requireLoaded(ROLES, scope, 'DenyRole', 'hasRole');
+    }
     return this.hasRole(roles, scope);
   }
 
@@ -173,9 +195,26 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
     return groups.some((g) => held.includes(g));
   }
 
-  /** `@DenyGroup`: whether the caller is in one of the denied groups; `hasGroup` by default. */
+  /**
+   * `@DenyGroup` and the `group` of `@Deny*` field rules: whether the caller is in one of the
+   * denied groups; `hasGroup` by default, which refuses an authenticated caller whose `GROUPS` were
+   * never loaded, like `denyPermission`.
+   * @throws {DeveloperError} `leyyo.security.auth.grants-not-loaded`.
+   */
   denyGroup(groups: readonly string[], scope: PermissionScope): boolean {
+    if (this.hasGroup === SecurityProvider.prototype.hasGroup) {
+      this._requireLoaded(GROUPS, scope, 'DenyGroup', 'hasGroup');
+    }
     return this.hasGroup(groups, scope);
+  }
+
+  /**
+   * Whether the schemes write `GROUPS` from the token at authentication, so the group rules need
+   * no `@LoadPermissions` in their chain (checked at start); `false` by default.
+   * `JwtSecurityProvider` answers `true` when `groupsClaim` is set.
+   */
+  groupsFromToken(): boolean {
+    return false;
   }
 
   /**
@@ -226,6 +265,35 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
    */
   verifyBinding(ctx: HandlerContext, cnf: Readonly<Record<string, unknown>>): boolean {
     throw notImplemented(this, 'verifyBinding', ctx.host.name, Object.keys(cnf).join(','));
+  }
+
+  /**
+   * Refuses a deny rule that would read a list of grants that was never written for an
+   * authenticated caller: the default answers read a missing list as empty, so the deny would
+   * pass. Without a caller (no `AUTH_SCHEME`: an anonymous call, work outside a call) there are no
+   * grants to deny by.
+   */
+  private _requireLoaded(
+    token: typeof PERMISSIONS,
+    scope: PermissionScope,
+    rule: string,
+    answer: string,
+  ): void {
+    if (scope.find(token) !== undefined || scope.find(AUTH_SCHEME) === undefined) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.security.auth.grants-not-loaded',
+      `@${rule} reads ${token.fqn}, which was never loaded for the caller`,
+      {
+        rule,
+        // Not `token`: logs redact a param of that name.
+        list: token.fqn,
+        provider: this.label,
+        hint: 'Permissions, roles and groups are written by @LoadPermissions; a deny rule that reads none would let a caller who holds the denied grant through.',
+        fix: `Put @LoadPermissions() in the chain of the route (or for the app: pipeline.use(registry.get(LoadPermissions))), or override ${answer} to read the grants from where your IAM keeps them.`,
+      },
+    );
   }
 }
 

@@ -4,12 +4,14 @@ import { testMatch } from '@leyyo/core/testing';
 import {
   asl,
   AUTH_CLAIMS,
+  AUTH_SCHEME,
   Container,
   Field,
   GROUPS,
   lifecycleExtensions,
   Output,
   PERMISSIONS,
+  pipeline,
   provider,
   registry,
   ROLES,
@@ -19,8 +21,11 @@ import {
   Authenticate,
   CredentialsInvalidError,
   DenyGroup,
+  DenyRole,
+  DenyView,
   Gate,
   gates,
+  HasGroup,
   HasRole,
   LoadPermissions,
   LoadSubject,
@@ -156,7 +161,7 @@ describe('security area', () => {
 });
 
 describe('answers of the provider', () => {
-  test('[security-t170] @LoadPermissions needs an answer: checked at start; false is 403, the given lists are written', async () => {
+  test('[security-t170] @LoadPermissions needs an answer: checked at start; false is 403, the given lists are written, the others empty', async () => {
     attachSecurity({ authenticate });
     assert.throws(
       atStart('leyyo.security.Authenticate'),
@@ -171,7 +176,8 @@ describe('answers of the provider', () => {
         (ctx.raw as Raw)['denied'] === true ? false : { permissions: ['r:see'] },
     });
     atStart('leyyo.security.Authenticate')();
-    testMatch.like(await invokeHandler(ReportApi, 'grants', {}), { ok: true, body: 'r:see/-/-' });
+    // A list left out is written empty: after a load no list is missing (security-199).
+    testMatch.like(await invokeHandler(ReportApi, 'grants', {}), { ok: true, body: 'r:see//' });
     testMatch.like(await invokeHandler(ReportApi, 'grants', { denied: true }), { status: 403 });
     testMatch.like(await invokeHandler(ReportApi, 'grants', { anonymous: true }), { status: 401 });
   });
@@ -249,6 +255,124 @@ describe('answers of the provider', () => {
     testMatch.like(await invokeHandler(ReportApi, 'grants', { key: 'k2' }), {
       status: 401,
       body: { name: 'leyyo.security.CredentialsInvalidError' },
+    });
+  });
+});
+
+// Last in the file: the classes of these tests stay in the registry, and the start check reads them.
+describe('deny rules without their grants', () => {
+  test('[security-t207] at start every permission, role and group rule needs @LoadPermissions in its chain', () => {
+    // Groups written from the token (groupsClaim of the JWT scheme) need no load.
+    attachSecurity({ authenticate, loadPermissions: () => ({}), groupsFromToken: () => true });
+    @Api()
+    @Authenticate()
+    class TeamApi {
+      @Get('/team')
+      @HasGroup('staff')
+      @Output('string')
+      team(): string {
+        return 'team';
+      }
+    }
+    atStart('leyyo.security.Authenticate')();
+    attachSecurity({ authenticate, loadPermissions: () => ({}) });
+    assert.throws(
+      atStart('leyyo.security.Authenticate'),
+      testMatch.error({
+        code: 'leyyo.security.auth.no-grants',
+        params: { where: 'TeamApi.team', rule: 'leyyo.security.HasGroup' },
+      }),
+    );
+    // Roles always need it, also when the groups come from the token.
+    attachSecurity({ authenticate, loadPermissions: () => ({}), groupsFromToken: () => true });
+    @Api()
+    @Authenticate()
+    class BannedApi {
+      @Get('/banned')
+      @DenyRole('banned')
+      @Output('string')
+      list(): string {
+        return 'list';
+      }
+    }
+    assert.throws(
+      atStart('leyyo.security.Authenticate'),
+      testMatch.error({
+        code: 'leyyo.security.auth.no-grants',
+        params: { where: 'BannedApi.list', rule: 'leyyo.security.DenyRole' },
+      }),
+    );
+    // In the chain through the app.
+    pipeline.use(registry.get(LoadPermissions));
+    try {
+      atStart('leyyo.security.Authenticate')();
+    } finally {
+      pipeline.$testReset();
+    }
+    assert.deepEqual([TeamApi.name, BannedApi.name], ['TeamApi', 'BannedApi']);
+  });
+
+  test('[security-t208] an endpoint deny rule that meets grants never loaded is a developer error, not a pass; a field rule denies', async () => {
+    attachSecurity({ authenticate, loadPermissions: () => ({ roles: ['banned'] }) });
+    @Api()
+    @Authenticate()
+    class LegacyApi {
+      @Get('/legacy')
+      @DenyRole('banned')
+      @Output('string')
+      list(): string {
+        return 'list';
+      }
+    }
+    // A banned caller: before, the deny read no roles and let them through.
+    testMatch.like(await invokeHandler(LegacyApi, 'list', {}), {
+      ok: false,
+      status: 500,
+      error: { code: 'leyyo.security.auth.grants-not-loaded', params: { rule: 'DenyRole' } },
+    });
+    class Account {
+      @Field('string') name!: string;
+      @Field('string') @DenyView({ role: ['banned'] }) note!: string;
+    }
+    asl.run('http', () => {
+      // Anonymous: no caller, no grants to deny by.
+      assert.equal(fieldAccess.viewerOf(Account)('note'), true);
+      asl.set(AUTH_SCHEME, 'test');
+      // A field rule denies instead (security-t211): hidden, not a pass and not a 500.
+      assert.equal(fieldAccess.viewerOf(Account)('note'), false);
+      assert.equal(fieldAccess.viewerOf(Account)('name'), true);
+      asl.set(ROLES, []);
+      assert.equal(fieldAccess.viewerOf(Account)('note'), true);
+      asl.set(ROLES, ['banned']);
+      assert.equal(fieldAccess.viewerOf(Account)('note'), false);
+    });
+  });
+
+  test('[security-t213] an endpoint deny rule meeting grants never loaded stays a 500 while the field rules of the call deny', async () => {
+    // IAM down behind ReadCaller leaves no grants; an endpoint rule must still be loud.
+    attachSecurity({ authenticate });
+    @Api()
+    @Authenticate()
+    class GateApi {
+      @Get('/gate')
+      @DenyRole('banned')
+      @DenyGroup('suspended')
+      @Output('string')
+      enter(): string {
+        return 'in';
+      }
+    }
+    testMatch.like(await invokeHandler(GateApi, 'enter', {}), {
+      ok: false,
+      status: 500,
+      error: { code: 'leyyo.security.auth.grants-not-loaded' },
+    });
+    class Badge {
+      @Field('string') @DenyView({ role: ['banned'] }) code!: string;
+    }
+    asl.run('http', () => {
+      asl.set(AUTH_SCHEME, 'test');
+      assert.equal(fieldAccess.viewerOf(Badge)('code'), false);
     });
   });
 });

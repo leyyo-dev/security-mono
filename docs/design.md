@@ -30,6 +30,21 @@ chooses from), `gates()` (gates of the provider next to the `@GateHandler` metho
 - The `has`/`deny` methods answer whether the caller holds the names; the decorator turns it into
   pass or refuse, and lets an accepted machine pass the `has` rules (`@AllowM2m`). A `deny` method
   asks its `has` method by default, so a product overrides one method to change both.
+- A deny must never pass because nothing was read (2026-11-27, security-199): the default `deny`
+  methods throw `leyyo.security.auth.grants-not-loaded` when the caller is authenticated
+  (`AUTH_SCHEME`) and the list they read was never written, and `@LoadPermissions` writes every
+  list (a left-out one empty), so "missing" means "never loaded". A `has` rule needs no such
+  check: a missing list refuses.
+- The field rules fail closed instead (2026-11-27, user's decision): `fieldAccess` catches
+  `grants-not-loaded` of a `@Deny*` field rule and denies the field, hidden on read and a 403
+  (`FieldAccessDeniedError`) on write, and warns once per call with the caller's `sub`, no
+  grants. `ReadCaller` on a `@Public` route reads a caller without grants when the provider has
+  no `loadPermissions` or IAM is down; a 500 there would take a public page down for every
+  signed-in visitor. An endpoint rule guards the whole call, so it stays a 500: a
+  misconfiguration there must be loud.
+- The field rules read the call (2026-11-27, security-198): leyyo/core always passes the caller's
+  three lists to `fieldGuard`, and `fieldAccess` answers every other token from the active call,
+  so a provider reading the claims or an IAM snapshot decides a field as it decides an endpoint.
 - The defaults are the comparisons of names Leyyo always had (`PERMISSIONS`, `ROLES`, `GROUPS`).
   The engines (`permissionEvaluation`, `fieldAccess`, `tokenChecks`) use them also without a
   provider, so the field rules work in a service that attached none.
@@ -94,6 +109,7 @@ scheme (`Partial<JwtAuthConfig>`), over `SECURITY_JWT_*`; code wins, as `jwtAuth
 | a scheme name, or a default scheme in use, the provider lacks                                                         | `leyyo.security.auth.unknown-scheme`   |
 | a scheme name given by the provider and by `.security()`                                                              | `leyyo.security.auth.scheme-set`       |
 | `@LoadPermissions`, `@LoadSubject`, `@AuthorizeQuery` / `@AuthorizeRecord`, `@RequireBoundToken` without their method | `leyyo.security.provider.missing-hook` |
+| a permission, role or group rule without `@LoadPermissions` in its chain (groups exempt when `groupsFromToken()`)     | `leyyo.security.auth.no-grants`        |
 | a gate of the provider registered by the application too                                                              | `leyyo.security.gate.gate-set`         |
 
 Without a provider at all and no security decorator in use, nothing fails: leyyo/core warns once

@@ -66,6 +66,7 @@ export type SecurityAnswers = Partial<
     | 'gates'
     | 'isMachine'
     | 'verifyBinding'
+    | 'groupsFromToken'
   >
 > & {
   /**

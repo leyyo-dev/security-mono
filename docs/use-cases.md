@@ -358,6 +358,8 @@ class Employee {
 
 **security-d197** security-t192, security-t193, security-t195 — A staff-only field on a public endpoint: Leyyo reads the caller when the call sends credentials and shows the field to the staff only, with no token required and a bad one never refused; in NestJS a public route skips the guard, so the field is the team's own check
 
+**security-e209** security-t206 — A provider whose `denyPermission` reads the claims or an IAM snapshot, not the permission list: Leyyo's field rules read every token of the call, so a `@DenyView` bonus field is hidden from the restricted caller in the answer and a `@DenyUpdate` field refused, as `@DenyPermission` refuses the endpoint; in NestJS each serializer and service repeats the check by hand
+
 ## Conflicting decorators fail at start
 
 **Situation.** A route carries `@AllowM2m()` (services skip the permission rules) and
@@ -376,6 +378,8 @@ decides silently.
   surprise.
 
 **security-u23**
+
+**security-d210** security-t207, security-t208, security-t213, security-t211, security-t212, security-t170, security-t151 — `@Authenticate() @DenyRole('banned')` without `@LoadPermissions`: Leyyo fails the start (`leyyo.security.auth.no-grants`; group rules exempt when the JWT scheme writes the groups from the token), and an endpoint deny rule that still meets grants never loaded throws `leyyo.security.auth.grants-not-loaded` (500) instead of reading no roles and letting the banned caller through; a `@Deny*` field rule in that state (a signed-in visitor of a `@Public` page while IAM is down) hides the field and refuses its write with a 403, so the page stays up and nothing leaks; in NestJS a roles guard reading `request.user.roles ?? []` lets them through without a word
 
 ## Basic and API keys for tools and partners
 

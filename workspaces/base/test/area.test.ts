@@ -2,14 +2,23 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   asl,
+  AUTH_CLAIMS,
+  AUTH_SCHEME,
   Field,
   fieldGuard,
+  GROUPS,
   PERMISSIONS,
   permissionCheck,
   ROLES,
   testResets,
 } from '@leyyo/core';
-import { CanUpdate, FieldAccessDeniedError, fieldAccess } from '@leyyo/security';
+import {
+  CanUpdate,
+  DenyUpdate,
+  DenyView,
+  FieldAccessDeniedError,
+  fieldAccess,
+} from '@leyyo/security';
 import { attachSecurity } from './support.ts';
 
 const hadHooks = permissionCheck.hasHook || fieldGuard.hasHook;
@@ -17,6 +26,15 @@ attachSecurity();
 
 class Salary {
   @Field('leyyo.core.Integer') @CanUpdate({ role: ['hr'] }) amount!: number;
+}
+
+/** A payslip whose bonus is denied to callers the IAM snapshot marks as restricted. */
+class Payslip {
+  @Field('string') name!: string;
+  @Field('leyyo.core.Integer')
+  @DenyView({ permission: ['payslip.bonus'] })
+  @DenyUpdate({ permission: ['payslip.bonus'] })
+  bonus!: number;
 }
 
 describe('security area', () => {
@@ -73,5 +91,34 @@ describe('fieldGuard.authorizeWrite', () => {
     asl.run('cron', () => {
       fieldGuard.authorizeWrite(Salary, { amount: 1 }, { amount: 2 });
     });
+  });
+});
+
+describe('fieldGuard and the tokens of the call', () => {
+  test('[security-t206] a deny rule asked through fieldGuard reads every token of the call, not only the grants', () => {
+    // A provider whose deny reads the claims (an IAM snapshot would be the same), not PERMISSIONS.
+    attachSecurity({
+      denyPermission: (action, _resource, scope) =>
+        action === 'payslip.bonus' && scope.find(AUTH_CLAIMS)?.['restricted'] === true,
+    });
+    asl.run('http', () => {
+      asl.set(AUTH_SCHEME, 'jwt');
+      asl.set(AUTH_CLAIMS, { sub: 'u1', restricted: true });
+      asl.set(PERMISSIONS, []);
+      asl.set(ROLES, []);
+      asl.set(GROUPS, []);
+      assert.equal(fieldGuard.viewerOf(Payslip)('bonus'), false, 'hidden from the answer');
+      assert.equal(fieldGuard.viewerOf(Payslip)('name'), true);
+      assert.throws(() => {
+        fieldGuard.authorizeWrite(Payslip, { name: 'p', bonus: 1 }, { name: 'p', bonus: 2 });
+      }, FieldAccessDeniedError);
+      // The same as the engine asked without a caller, which reads the call itself.
+      assert.equal(fieldAccess.viewerOf(Payslip)('bonus'), false);
+      // Without the restriction the bonus shows again.
+      asl.set(AUTH_CLAIMS, { sub: 'u1' });
+      assert.equal(fieldGuard.viewerOf(Payslip)('bonus'), true);
+    });
+    // Outside a call a caller given alone sees no tokens but its grants.
+    assert.equal(fieldAccess.viewerOf(Payslip, { permissions: [] })('bonus'), true);
   });
 });

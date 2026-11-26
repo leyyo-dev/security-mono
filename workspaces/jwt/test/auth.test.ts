@@ -318,7 +318,10 @@ describe('@Authenticate', () => {
   });
 
   test('[security-t151] the groups of the token are written only when their claim is named', async () => {
+    jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
+    assert.equal(jwtAuth.groupsFromToken(), false, 'the group rules need @LoadPermissions');
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET, groupsClaim: 'groups' });
+    assert.equal(jwtAuth.groupsFromToken(), true);
     const token = await hs256({ sub: 'u1', groups: ['sales', 'hr'] });
     testMatch.same((await authenticate({ headers: { authorization: `Bearer ${token}` } })).groups, [
       'sales',

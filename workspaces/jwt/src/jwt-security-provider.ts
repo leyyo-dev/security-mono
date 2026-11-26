@@ -123,6 +123,14 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
     }
   }
 
+  /**
+   * `true` when `groupsClaim` is set: the `jwt` scheme writes `GROUPS` from the token, so the group
+   * rules need no `@LoadPermissions` in their chain.
+   */
+  override groupsFromToken(): boolean {
+    return (this.settings.current?.groupsClaim ?? '') !== '';
+  }
+
   /** The `jwt` scheme; a provider built on it adds its own with `{ ...super.schemes(), ... }`. */
   override schemes(): Readonly<Record<string, AuthScheme>> {
     return {

@@ -6,11 +6,14 @@ import {
   fieldsOf,
   isDto,
   shapeClassOf,
+  AUTH_CLAIMS,
   GROUPS,
   Key,
+  logger,
   PERMISSIONS,
   ROLES,
   registry,
+  token,
   type AccessCaller,
   type AnyClass,
   type DecoratorDef,
@@ -125,6 +128,14 @@ interface FieldRules {
   /** The `@Facet` of the field: data decides it too. */
   readonly facet?: string;
 }
+
+const log = logger.named('leyyo.security.FieldAccess');
+
+/** The key the default deny answers throw for grants never loaded (`SecurityProvider`). */
+const GRANTS_NOT_LOADED = 'leyyo.security.auth.grants-not-loaded';
+
+/** Set in a call once a field was denied for grants never loaded, so the call warns once. */
+const GRANTS_UNKNOWN_WARNED = token<boolean>('leyyo.security.FieldAccess.grantsUnknownWarned');
 
 const isEmpty = (value: unknown): boolean => value === undefined || value === null;
 
@@ -495,27 +506,69 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
         (isDeny ? security.denyRole(rule.role, caller) : security.hasRole(rule.role, caller))) ||
       (rule.group !== undefined &&
         (isDeny ? security.denyGroup(rule.group, caller) : security.hasGroup(rule.group, caller)));
-    if ((rules.deny.get(op) ?? []).some((r) => holds(r, true))) {
+    if ((rules.deny.get(op) ?? []).some((r) => this._denies(() => holds(r, true), caller))) {
       return false;
     }
     return (rules.allow.get(op) ?? []).every((r) => holds(r, false));
   }
 
   /**
-   * What the rules read about the caller: the given caller (its permissions, roles and groups),
-   * else the active call, so an evaluator reads what it needs from it; nothing outside a call.
+   * Whether a deny rule matches. Grants never loaded for an authenticated caller (the default
+   * deny answers throw `grants-not-loaded`, as the endpoint rules do) deny the field: hidden on
+   * read, refused (403) on write, so a public page stays up while IAM is down and a deny never
+   * passes because nothing was read. The call warns once, with the caller's id and no grants.
+   */
+  private _denies(matches: () => boolean, caller: PermissionScope): boolean {
+    try {
+      return matches();
+    } catch (e) {
+      if (!(e instanceof DeveloperError) || e.code !== GRANTS_NOT_LOADED) {
+        throw e;
+      }
+      this._warnGrantsUnknown(caller, e);
+      return true;
+    }
+  }
+
+  /** Warns once per call that fields were denied for grants never loaded. */
+  private _warnGrantsUnknown(caller: PermissionScope, e: DeveloperError): void {
+    const scope = callScope();
+    if (scope?.isActive === true) {
+      if (scope.find(GRANTS_UNKNOWN_WARNED) === true) {
+        return;
+      }
+      scope.set(GRANTS_UNKNOWN_WARNED, true);
+    }
+    const sub = caller.find(AUTH_CLAIMS)?.['sub'];
+    log.warn('grants of the caller not loaded; fields with a deny rule are denied', {
+      caller: typeof sub === 'string' || typeof sub === 'number' ? String(sub) : undefined,
+      rule: e.params['rule'],
+      list: e.params['list'],
+    });
+  }
+
+  /**
+   * What the rules read about the caller: the active call, so an evaluator reads what it needs
+   * from it (the claims, an IAM snapshot, the scheme); a given caller answers `PERMISSIONS`,
+   * `ROLES` and `GROUPS` over it. leyyo/core always gives the caller of the call (`fieldGuard`),
+   * so answering only the grants would hide every other token from a provider and let a deny
+   * rule that reads one pass. Outside a call a given caller is all there is; nothing without one.
    */
   private _scopeOf(caller: AccessCaller | undefined): PermissionScope {
+    const scope = callScope();
+    const call: PermissionScope = scope?.isActive === true ? scope : { find: () => undefined };
     if (caller === undefined) {
-      const scope = callScope();
-      return scope?.isActive === true ? scope : { find: () => undefined };
+      return call;
     }
-    const values = new Map<Token<unknown>, unknown>([
+    const grants = new Map<Token<unknown>, unknown>([
       [PERMISSIONS, caller.permissions],
       [ROLES, caller.roles],
       [GROUPS, caller.groups],
     ]);
-    return { find: <T>(token: Token<T>) => values.get(token) as T | undefined };
+    return {
+      find: <T>(token: Token<T>) =>
+        grants.has(token) ? (grants.get(token) as T | undefined) : call.find(token),
+    };
   }
 }
 

@@ -6,13 +6,16 @@ import {
   compileHandler,
   Container,
   Field,
+  fieldGuard,
   lifecycleExtensions,
+  logger,
   NoInput,
   Output,
   pipeline,
   PipelineSettings,
   registry,
   ROLES,
+  type AnyClass,
   type HandlerContext,
 } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
@@ -20,12 +23,14 @@ import {
   Authenticate,
   CanView,
   CredentialsInvalidError,
+  DenyUpdate,
+  DenyView,
   Public,
   ReadCaller,
 } from '@leyyo/security';
 import { attachSecurity, httpFixture, type SecurityAnswers } from './support.ts';
 
-const { Api, Get } = httpFixture('read-caller-test');
+const { Api, Get, Post } = httpFixture('read-caller-test');
 
 /** The raw input of a call: its bearer token, if any. */
 interface Raw {
@@ -93,11 +98,62 @@ class RepairApi {
 }
 
 /** Runs a route with `ReadCaller` in the app's pipeline, as the start adds it. */
-function run(member: string, raw: Raw | undefined) {
-  return compileHandler(RepairApi, member, {
-    container: new Container({ classes: [RepairApi] }),
+function run(member: string, raw: Raw | undefined, cls: AnyClass = RepairApi) {
+  return compileHandler(cls, member, {
+    container: new Container({ classes: [cls] }),
     pipeline: new PipelineSettings().use(registry.get(ReadCaller)),
   }).invoke(raw);
+}
+
+/** A bearer scheme that proves who the caller is and writes no grants: only IAM gives them. */
+function attachWithoutGrants(answers: SecurityAnswers = {}): void {
+  attachSecurity(answers, {
+    defaultSchemes: ['bearer'],
+    schemes: {
+      bearer: {
+        extract: (ctx) => (ctx.raw as Raw | undefined)?.token,
+        verify: (token, ctx) => {
+          const sub = TOKENS[token];
+          if (sub === undefined) {
+            throw new CredentialsInvalidError();
+          }
+          ctx.set(AUTH_CLAIMS, { sub });
+        },
+      },
+    },
+  });
+}
+
+/** A ride of a bike-share app; the rider's rating and the fleet note are not for blocked riders. */
+class Ride {
+  @Field('string') id!: string;
+  @Field('number | undefined') @DenyView({ role: ['blocked'] }) rating?: number;
+  @Field('string | undefined') @DenyView({ group: ['suspended'] }) fleetNote?: string;
+  @Field('string | undefined') @DenyUpdate({ role: ['blocked'] }) comment?: string;
+}
+
+const ride = (): Ride =>
+  Object.assign(new Ride(), { id: 'd-1', rating: 5, fleetNote: 'dock 4', comment: 'smooth' });
+
+@Api()
+class RideApi {
+  @Get('/rides/open')
+  @Public()
+  @Output(Ride)
+  open(): Ride {
+    return ride();
+  }
+
+  @Post('/rides/comment')
+  @Public()
+  @NoInput()
+  @Output(Ride)
+  comment(): Ride {
+    // What a repository of @leyyo/entity asks before it writes.
+    const before = ride();
+    fieldGuard.authorizeWrite(Ride, before, { comment: 'bumpy' });
+    return Object.assign(before, { comment: 'bumpy' });
+  }
 }
 
 afterEach(() => {
@@ -160,6 +216,61 @@ describe('ReadCaller', () => {
     const result = await run('open', { token: 'guest-token' });
     assert.equal(result.ok, true);
     assert.deepEqual(result.body, { id: 'r-1' });
+  });
+
+  test('[security-t211] on a @Public route a deny field rule meeting grants never loaded hides the field, answers 200 and warns once', async () => {
+    const cases: readonly SecurityAnswers[] = [
+      // No loadPermissions: ReadCaller reads the caller and loads no grants.
+      {},
+      // IAM down: loadPermissions throws, the call goes on without grants.
+      {
+        loadPermissions: () => {
+          throw new CredentialsInvalidError();
+        },
+      },
+    ];
+    for (const answers of cases) {
+      attachWithoutGrants(answers);
+      const lines = logger.$testCapture();
+      let result: Awaited<ReturnType<typeof run>>;
+      try {
+        result = await run('open', { token: 'guest-token' }, RideApi);
+      } finally {
+        logger.$testReset();
+      }
+      assert.equal(result.ok, true);
+      assert.deepEqual(result.body, { id: 'd-1', comment: 'smooth' });
+      const warned = lines.filter(
+        (l) => l.level === 'warn' && l.message.startsWith('grants of the caller not loaded'),
+      );
+      // Two fields denied, one warning for the call, with the caller's id and no grants.
+      assert.equal(warned.length, 1);
+      testMatch.like(warned[0], { fields: { caller: 'guest' } });
+      // Anonymous: no caller, nothing to deny by, the fields show.
+      testMatch.like(await run('open', undefined, RideApi), {
+        ok: true,
+        body: { rating: 5, fleetNote: 'dock 4' },
+      });
+    }
+  });
+
+  test('[security-t212] on a @Public route a deny field rule meeting grants never loaded refuses the write with a 403', async () => {
+    attachWithoutGrants({
+      loadPermissions: () => {
+        throw new CredentialsInvalidError();
+      },
+    });
+    testMatch.like(await run('comment', { token: 'guest-token' }, RideApi), {
+      ok: false,
+      status: 403,
+      error: { params: { fields: ['comment'] } },
+    });
+    // With the grants loaded and no denied role, the write passes.
+    attachWithoutGrants({ loadPermissions: () => ({ roles: ['rider'] }) });
+    testMatch.like(await run('comment', { token: 'guest-token' }, RideApi), {
+      ok: true,
+      body: { comment: 'bumpy' },
+    });
   });
 
   test('[security-t196] the start adds it to the app pipeline once, after the middleware the app added', async () => {
