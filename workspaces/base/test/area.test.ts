@@ -1,6 +1,14 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { asl, Field, fieldGuard, PERMISSIONS, permissionCheck, ROLES } from '@leyyo/core';
+import {
+  asl,
+  Field,
+  fieldGuard,
+  PERMISSIONS,
+  permissionCheck,
+  ROLES,
+  testResets,
+} from '@leyyo/core';
 import { CanUpdate, FieldAccessDeniedError, fieldAccess } from '@leyyo/security';
 import { attachSecurity } from './support.ts';
 
@@ -19,6 +27,14 @@ describe('security area', () => {
     assert.equal(permissionCheck.hasHook, true);
     assert.equal(fieldGuard.hasHook, true);
     assert.notEqual(fieldAccess, undefined);
+  });
+
+  test('[security-t191] after the test resets of core, a provider attached again fills the hooks again', async () => {
+    await testResets.$testRun();
+    assert.equal(permissionCheck.hasHook, false);
+    attachSecurity();
+    assert.equal(permissionCheck.hasHook, true);
+    assert.equal(fieldGuard.hasHook, true);
   });
 
   test('[security-t59] permissionCheck answers from the permissions of the call', () => {
