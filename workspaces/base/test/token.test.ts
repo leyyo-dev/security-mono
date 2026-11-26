@@ -357,13 +357,14 @@ describe('machine tokens', () => {
     });
   });
 
-  test('[security-t131] at start a permission, role or group rule needs @Authenticate in its chain', () => {
+  test('[security-t131] at start a rule on the caller needs @Authenticate in its chain', () => {
     const check = extension('leyyo.security.Authenticate');
+    // The class's @LoadPermissions is found first; its methods' @HasPermission is the same mistake.
     assert.throws(
       check,
       testMatch.error({
         code: 'leyyo.security.auth.no-authentication',
-        params: { where: 'AnonApi.sync' },
+        params: { where: 'AnonApi' },
       }),
     );
     pipeline.use(registry.get(Authenticate));

@@ -23,6 +23,31 @@ interface ClaimTest {
   readonly test: (value: unknown) => boolean;
 }
 
+/** Only `true` passes a claim test; a promise is a developer error (it would read as a pass). */
+function passesTest(rule: ClaimTest, value: unknown): boolean {
+  const answer: unknown = rule.test(value);
+  if (typeof (answer as { then?: unknown } | null)?.then === 'function') {
+    (answer as Promise<unknown>).then(
+      () => undefined,
+      () => undefined,
+    );
+    throw asyncTest(rule.name);
+  }
+  return answer === true;
+}
+
+function asyncTest(claim: string): DeveloperError {
+  return new DeveloperError(
+    'leyyo.security.claim.async-test',
+    `The test of the claim ${claim} is async`,
+    {
+      claim,
+      hint: 'A claim test reads the verified claims of the call and answers at once; a promise is not true.',
+      fix: `Make the test of @CheckClaim('${claim}', ...) return a boolean; load what it needs before (an enricher or @LoadPermissions).`,
+    },
+  );
+}
+
 function noName(decorator: string): DeveloperError {
   return new DeveloperError('leyyo.security.claim.no-name', `@${decorator} needs a claim name`, {
     decorator,
@@ -171,10 +196,13 @@ const checkClaimDef = claimCheck<ClaimTest>(
     if (rule.name.trim() === '') {
       throw noName('CheckClaim');
     }
+    if (rule.test.constructor.name === 'AsyncFunction') {
+      throw asyncTest(rule.name);
+    }
   },
   (ctx, rule) => {
     const value = claimOf(ctx, rule.name);
-    if (isSkipped(ctx, rule.name) || (value !== undefined && rule.test(value))) {
+    if (isSkipped(ctx, rule.name) || (value !== undefined && passesTest(rule, value))) {
       return true;
     }
     throw new ClaimRequiredError({ claim: rule.name });
@@ -182,7 +210,8 @@ const checkClaimDef = claimCheck<ClaimTest>(
 );
 /**
  * The claim must pass the test: `@CheckClaim('age', (v) => typeof v === 'number' && v >= 18)`;
- * a missing claim fails. 403 (`ClaimRequiredError`) otherwise.
+ * a missing claim fails, and only `true` passes. 403 (`ClaimRequiredError`) otherwise; an `async`
+ * test is a developer error (`leyyo.security.claim.async-test`).
  */
 export const CheckClaim = checkClaimDef.factory((name: string, test: (value: unknown) => boolean) =>
   checkClaimDef.decorate({ name, test }),

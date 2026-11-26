@@ -108,3 +108,32 @@ describe('claim texts', () => {
     testMatch.same(claimTexts.of({ a: 'b' }), []);
   });
 });
+
+describe('claim tests', () => {
+  test('[security-t189] an async claim test fails where it is written; only true passes, a promise answered anyway fails the call', async () => {
+    assert.throws(
+      () => CheckClaim('age', (async () => Promise.resolve(true)) as unknown as () => boolean),
+      testMatch.error({ code: 'leyyo.security.claim.async-test' }),
+    );
+
+    @Api()
+    @Authenticate()
+    class TestApi {
+      @Get('/truthy')
+      @CheckClaim('age', () => 1 as unknown as boolean)
+      @Output('string')
+      truthy(): string {
+        return 'truthy';
+      }
+
+      @Get('/promise')
+      @CheckClaim('age', () => Promise.resolve(true) as unknown as boolean)
+      @Output('string')
+      promise(): string {
+        return 'promise';
+      }
+    }
+    testMatch.like(await run('truthy', { age: 20 }, TestApi), { status: 403 });
+    testMatch.like(await run('promise', { age: 20 }, TestApi), { status: 500 });
+  });
+});

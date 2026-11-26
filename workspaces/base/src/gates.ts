@@ -26,9 +26,10 @@ export interface GateQuestion {
 }
 
 /**
- * A named condition of the call (work hours, a recent MFA, a second approver, ...): `true` lets
- * it pass. Synchronous, like the permission evaluator that runs it: what it needs from outside is
- * loaded into the call before (an enricher, `@LoadPermissions`).
+ * A named condition of the call (work hours, a recent MFA, a second approver, ...): only `true`
+ * lets it pass. Synchronous, like the permission evaluator that runs it: what it needs from outside
+ * is loaded into the call before (an enricher, `@LoadPermissions`). An `async` check is a developer
+ * error (`leyyo.security.gate.async`): its promise would read as a pass.
  */
 export type GateCheck = (question: GateQuestion) => boolean;
 
@@ -37,7 +38,7 @@ export interface Gates {
   /**
    * Adds a gate by its name, once at startup; `@GateHandler` adds the methods of injectables.
    * @throws {DeveloperError} `leyyo.security.gate.no-name`, `leyyo.security.gate.gate-set` when
-   * the name is taken.
+   * the name is taken, `leyyo.security.gate.async` for an `async` check.
    */
   register(name: string, check: GateCheck): void;
   /** Whether a gate has the name. */
@@ -46,8 +47,10 @@ export interface Gates {
   names(): readonly string[];
   /**
    * Whether every gate passes: the gates of an endpoint, or the gates a grant carries (an
-   * evaluator calls it for each allowing grant). An empty list passes.
-   * @throws {DeveloperError} `leyyo.security.gate.unknown` for a name without a gate.
+   * evaluator calls it for each allowing grant). An empty list passes; a gate passes only when its
+   * check answers `true`.
+   * @throws {DeveloperError} `leyyo.security.gate.unknown` for a name without a gate,
+   * `leyyo.security.gate.async` for a check that answered a promise.
    */
   passes(
     names: readonly string[],
@@ -78,6 +81,7 @@ class GatesImpl implements Gates {
     if (name.trim() === '') {
       throw noName('gates.register');
     }
+    refuseAsync(name, check);
     if (this._checks.has(name)) {
       throw new DeveloperError(
         'leyyo.security.gate.gate-set',
@@ -106,13 +110,13 @@ class GatesImpl implements Gates {
     action?: string,
     resource?: string,
   ): boolean {
-    return names.every((gate) => this._get(gate)({ gate, action, resource, scope }));
+    return names.every((gate) => this._pass(gate, { gate, action, resource, scope }));
   }
 
   /** The first gate of the list that refuses, or `undefined` when all pass. */
   closed(names: readonly string[], scope: PermissionScope): string | undefined {
     return names.find(
-      (gate) => !this._get(gate)({ gate, action: undefined, resource: undefined, scope }),
+      (gate) => !this._pass(gate, { gate, action: undefined, resource: undefined, scope }),
     );
   }
 
@@ -150,6 +154,20 @@ class GatesImpl implements Gates {
     this._checks.clear();
   }
 
+  /** Asks a gate; only `true` passes, a promise is a developer error (it would read as a pass). */
+  private _pass(name: string, question: GateQuestion): boolean {
+    const answer: unknown = this._get(name)(question);
+    if (typeof (answer as { then?: unknown } | null)?.then === 'function') {
+      // Settle it, so its rejection is not left unhandled.
+      (answer as Promise<unknown>).then(
+        () => undefined,
+        () => undefined,
+      );
+      throw asyncGate(name);
+    }
+    return answer === true;
+  }
+
   /** The gates of the attached security provider. */
   private _provided(): Readonly<Record<string, GateCheck>> {
     return securityArea.find()?.gates() ?? {};
@@ -172,6 +190,21 @@ class GatesImpl implements Gates {
     }
     return check;
   }
+}
+
+/** Refuses an `async` check where it is registered, before any call reads its promise as a pass. */
+function refuseAsync(name: string, check: unknown): void {
+  if (typeof check === 'function' && check.constructor.name === 'AsyncFunction') {
+    throw asyncGate(name);
+  }
+}
+
+function asyncGate(name: string): DeveloperError {
+  return new DeveloperError('leyyo.security.gate.async', `The gate ${name} is async`, {
+    gate: name,
+    hint: 'A gate is synchronous: a promise is not true, and an async check that waits for a database would hold every call.',
+    fix: `Load what ${name} needs into the call before the gates run (an enricher or @LoadPermissions), and make the check return a boolean.`,
+  });
 }
 
 function noName(where: string): DeveloperError {
@@ -270,6 +303,7 @@ lifecycleExtensions.add({
       for (const { member, name } of handlersOf(cls)) {
         const method = instance[member];
         if (typeof method === 'function') {
+          refuseAsync(name, method);
           gates.register(name, (q) => (method as GateCheck).call(instance, q));
           added.push(name);
         }

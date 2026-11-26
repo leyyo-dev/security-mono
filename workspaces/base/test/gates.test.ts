@@ -132,4 +132,42 @@ describe('gates', () => {
     testMatch.same(gates.names(), testMatch.someOf(['a-gate', 'b-gate']));
     testMatch.same([...gates.names()], [...gates.names()].sort());
   });
+
+  test('[security-t187] an async gate fails where it is registered; a promise answered anyway fails the call, never passes it', () => {
+    assert.throws(
+      () => {
+        gates.register('db-check', (async () => Promise.resolve(true)) as unknown as () => boolean);
+      },
+      testMatch.error({ code: 'leyyo.security.gate.async' }),
+    );
+    @Injectable()
+    class DbGates {
+      @GateHandler('db-owner')
+      async owner(): Promise<boolean> {
+        return Promise.resolve(false);
+      }
+    }
+    const extension = lifecycleExtensions
+      .list()
+      .find((e) => e.name === 'leyyo.security.GateHandler');
+    assert.throws(
+      () => extension?.attach(new Container({ classes: [DbGates] })),
+      testMatch.error({ code: 'leyyo.security.gate.async' }),
+    );
+    // A plain function that answers a promise is caught when it is asked.
+    gates.register('thenable', () => Promise.resolve(false) as unknown as boolean);
+    assert.throws(
+      () => gates.passes(['thenable'], { find: () => undefined }),
+      testMatch.error({ code: 'leyyo.security.gate.async' }),
+    );
+  });
+
+  test('[security-t188] only true passes a gate; a truthy value that is not true closes it', () => {
+    gates.register('truthy', () => 'yes' as unknown as boolean);
+    gates.register('one', () => 1 as unknown as boolean);
+    assert.equal(gates.passes(['truthy'], { find: () => undefined }), false);
+    assert.equal(gates.passes(['one'], { find: () => undefined }), false);
+    gates.register('open', () => true);
+    assert.equal(gates.passes(['open'], { find: () => undefined }), true);
+  });
 });

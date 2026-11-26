@@ -23,6 +23,7 @@ import {
   UnauthorizedError,
   type CheckFailure,
   type HandlerContext,
+  type DecoratorRef,
 } from '@leyyo/core';
 import { authSchemes } from './auth-schemes.ts';
 import { securityArea } from './security-area.ts';
@@ -300,11 +301,32 @@ const publicDef = builtin('leyyo.security.Public', () =>
  */
 export const Public = publicDef.factory(() => publicDef.decorate());
 
-/** The rules that decide on what the caller is granted, so they need an authenticated caller. */
-const ACCESS_RULES = [HasPermission, DenyPermission, HasRole, DenyRole, HasGroup, DenyGroup];
+/**
+ * The security rules that read the caller, so they need an authenticated one: every middleware
+ * tagged `security` but `@Authenticate` itself, those that open security (`@Public`), the skips
+ * (`@SkipClaim`, `@SkipTokenCheck`), the gates, which may hold on a public route too, and the
+ * policies (`@LoadSubject`, `@Authorize`), whose subject the provider loads.
+ * A rule that reads no caller would otherwise count as security for a route that has none
+ * (`leyyo.http.unsecured-route` of the HTTP server takes any security-tagged rule).
+ */
+function callerRules(): readonly DecoratorRef[] {
+  const authenticate = registry.get(Authenticate);
+  return registry.definitions({ tags: ['security'] }).filter(
+    (d) =>
+      d.category === 'middleware' &&
+      d.fqn !== authenticate.fqn &&
+      !d.tags.includes('opens-security') &&
+      !d.fqn.startsWith('leyyo.security.Skip') &&
+      d.fqn !== 'leyyo.security.Gate' &&
+      d.fqn !== 'leyyo.security.GateHandler' &&
+      // A policy loads its subject through the provider's loadSubject, not the claims.
+      d.fqn !== 'leyyo.security.LoadSubject' &&
+      d.fqn !== 'leyyo.security.Authorize',
+  );
+}
 
 /**
- * Checks at start that every permission, role and group rule has `@Authenticate` in its chain,
+ * Checks at start that every rule that reads the caller (`callerRules`) has `@Authenticate` in its chain,
  * as far as the chain is known here: the global `pipeline` (app), the class and the method, with
  * `@Public` dropping the app (on a class) or the app and the class (on a method). A rule on a
  * class needs `@Authenticate` on the class or the app.
@@ -314,7 +336,7 @@ function verifyAuthentication(): void {
   const authenticate = registry.get(Authenticate);
   const opens = registry.get(Public);
   const isAppWide = pipeline.middleware.some((m) => m.def === authenticate);
-  for (const rule of ACCESS_RULES.map((r) => registry.get(r))) {
+  for (const rule of callerRules()) {
     for (const cls of registry.classesBy(rule)) {
       const has = (member: string | undefined): boolean =>
         registry.decoratorsOf(cls, { def: authenticate }).some((e) => e.member === member);
@@ -330,11 +352,11 @@ function verifyAuthentication(): void {
           const where = member === undefined ? cls.name : `${cls.name}.${member}`;
           throw new DeveloperError(
             'leyyo.security.auth.no-authentication',
-            `${where} checks the caller's grants but does not authenticate the caller`,
+            `${where} checks the caller but does not authenticate the caller`,
             {
               where,
               rule: rule.fqn,
-              hint: 'A permission, role or group rule decides on what an authenticated caller is granted; without @Authenticate in the chain an anonymous call reaches it.',
+              hint: 'A rule on the caller (a permission, a claim, a scope, a policy) decides on what an authenticated caller is or holds; without @Authenticate in the chain an anonymous call reaches it, and the route counts as secured.',
               fix: `Put @Authenticate() on ${cls.name} (or on the method, under @Public), or add it for the app: pipeline.use(registry.get(Authenticate)).`,
             },
           );

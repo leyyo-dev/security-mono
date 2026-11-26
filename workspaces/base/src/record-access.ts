@@ -5,6 +5,7 @@ import {
   defineCheck,
   DeveloperError,
   lifecycleExtensions,
+  pipeline,
   registry,
   testResets,
   token,
@@ -172,17 +173,20 @@ class RecordAccessImpl implements RecordAccess {
 
   verify(): void {
     for (const def of [authorizeQueryDef, authorizeRecordDef]) {
+      // On a class, or for the whole app (`pipeline.use(...)`): both name an action to filter by.
       const [cls] = registry.classesBy(def);
-      if (cls === undefined) {
+      const isAppWide = pipeline.middleware.some((m) => m.def === def);
+      if (cls === undefined && !isAppWide) {
         continue;
       }
+      const where = cls?.name ?? 'the app pipeline';
       securityArea.requireHook(def, 'recordSubject', def.fqn.split('.').pop() ?? def.fqn);
       if (this._applier === undefined) {
         throw new DeveloperError(
           'leyyo.security.record.no-applier',
-          `${cls.name} authorizes reads of records, but nothing applies the conditions`,
+          `${where} authorizes reads of records, but nothing applies the conditions`,
           {
-            where: cls.name,
+            where,
             hint: '@AuthorizeQuery and @AuthorizeRecord only name the action; the package of the store adds the conditions to its reads. Without it every record would be read.',
             fix: 'Install the package of your store at startup: securityEntity.install() of @leyyo/security-entity.',
           },
