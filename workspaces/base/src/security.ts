@@ -10,12 +10,14 @@
 
 import {
   AUTH_CLAIMS,
+  AUTH_SCHEME,
   builtin,
   defineCheck,
   DeveloperError,
   ForbiddenError,
   GROUPS,
   lifecycleExtensions,
+  logger,
   PERMISSIONS,
   pipeline,
   registry,
@@ -31,6 +33,7 @@ import { securityMiddleware } from './stereotypes.ts';
 import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 import { isAcceptedMachine } from './token-checks.ts';
 import { claimTexts } from './claim-texts.ts';
+import type { CallerGrants } from './security-provider.ts';
 
 // MQTT messages come from devices and other outside callers: their handlers run in an `mqtt`
 // context (leyyo/mqtt-mono). Newer @leyyo/core lists it among its built-in contexts; adding it again
@@ -169,6 +172,19 @@ export const RequireScope = requireScopeDef.factory((...scopes: string[]) =>
   requireScopeDef.decorate(scopes),
 );
 
+/** Writes the lists IAM granted the caller; a list left out is not written. */
+function writeGrants(ctx: HandlerContext, grants: CallerGrants): void {
+  if (grants.permissions !== undefined) {
+    ctx.set(PERMISSIONS, Object.freeze([...grants.permissions]));
+  }
+  if (grants.roles !== undefined) {
+    ctx.set(ROLES, Object.freeze([...grants.roles]));
+  }
+  if (grants.groups !== undefined) {
+    ctx.set(GROUPS, Object.freeze([...grants.groups]));
+  }
+}
+
 const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
   securityMiddleware(
     defineCheck({
@@ -182,15 +198,7 @@ const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
         if (grants === false) {
           return false;
         }
-        if (grants.permissions !== undefined) {
-          ctx.set(PERMISSIONS, Object.freeze([...grants.permissions]));
-        }
-        if (grants.roles !== undefined) {
-          ctx.set(ROLES, Object.freeze([...grants.roles]));
-        }
-        if (grants.groups !== undefined) {
-          ctx.set(GROUPS, Object.freeze([...grants.groups]));
-        }
+        writeGrants(ctx, grants);
         return true;
       },
     }),
@@ -301,6 +309,72 @@ const publicDef = builtin('leyyo.security.Public', () =>
  */
 export const Public = publicDef.factory(() => publicDef.decorate());
 
+const log = logger.named('leyyo.security.ReadCaller');
+
+const readCallerDef = builtin('leyyo.security.ReadCaller', () =>
+  securityMiddleware(
+    defineCheck({
+      fqn: 'leyyo.security.ReadCaller',
+      contexts: SECURED_CONTEXTS,
+      // Not tagged `security`: `@Public` must not drop it, it is what still reads the caller there.
+      tags: ['reads-caller'],
+      // Where the security middleware runs, it has read the caller already, and this does nothing.
+      after: [Authenticate, LoadPermissions],
+      failure: UNAUTHENTICATED,
+      callback: async (ctx: HandlerContext) => {
+        await readCaller(ctx);
+        return true;
+      },
+    }),
+  ),
+);
+/**
+ * Reads the caller of a call that `@Authenticate` did not read: a `@Public` endpoint or GraphQL
+ * operation the call still sends credentials to. It never refuses: no credential, or one the
+ * schemes refuse, is a call without a caller. An accepted one writes what `@Authenticate` writes
+ * (`AUTH_SCHEME`, `AUTH_CLAIMS`, ...) and, when the provider answers `loadPermissions`, the grants,
+ * so the field rules (`@CanView`, ...) and `permissionCheck` see the caller's roles there too.
+ * Added to the app's pipeline at the start (bootstrap stage); a runtime given a `PipelineSettings`
+ * of its own adds it there: `settings.use(registry.get(ReadCaller))`.
+ */
+export const ReadCaller = readCallerDef.factory(() => readCallerDef.decorate());
+
+/** The optional read of `ReadCaller`; a call the security middleware read is left as it is. */
+async function readCaller(ctx: HandlerContext): Promise<void> {
+  const security = securityArea.find();
+  if (
+    security === undefined ||
+    ctx.find(AUTH_SCHEME) !== undefined ||
+    !authSchemes.isPresent(ctx, [])
+  ) {
+    return;
+  }
+  try {
+    await authSchemes.authenticate(ctx, []);
+  } catch (e) {
+    // A public endpoint answers anyone: a refused credential makes no caller, not a refusal.
+    log.debug('credential of a public call refused; read without a caller', {
+      target: `${ctx.host.name}.${ctx.member}`,
+      error: e instanceof Error ? e.name : typeof e,
+    });
+    return;
+  }
+  if (!securityArea.answers(security, 'loadPermissions')) {
+    return;
+  }
+  try {
+    const grants = await security.loadPermissions(ctx);
+    if (grants !== false) {
+      writeGrants(ctx, grants);
+    }
+  } catch (e) {
+    // The call is public: IAM being down leaves the caller without grants, it fails nothing.
+    log.warn('grants of a public call not loaded; read without them', e, {
+      target: `${ctx.host.name}.${ctx.member}`,
+    });
+  }
+}
+
 /**
  * The security rules that read the caller, so they need an authenticated one: every middleware
  * tagged `security` but `@Authenticate` itself, those that open security (`@Public`), the skips
@@ -370,6 +444,15 @@ function verifyAuthentication(): void {
 // come from a provider that answers them.
 lifecycleExtensions.add({
   name: 'leyyo.security.Authenticate',
+  // Before the bootstrap hooks, where the servers compile their handlers; after the app's own
+  // `pipeline.use(...)` calls, so the security middleware of the app comes first.
+  bootstrap: () => {
+    const read = registry.get(ReadCaller);
+    if (!pipeline.middleware.some((m) => m.def === read)) {
+      pipeline.use(read);
+    }
+    return Promise.resolve();
+  },
   attach: () => {
     verifyAuthentication();
     securityArea.requireHook(registry.get(LoadPermissions), 'loadPermissions', 'LoadPermissions');

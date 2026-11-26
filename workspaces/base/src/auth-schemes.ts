@@ -51,6 +51,11 @@ export interface AuthSchemes {
    */
   authenticate(ctx: HandlerContext, names: readonly string[]): Promise<boolean>;
   /**
+   * Whether the call carries a credential of one of the schemes (none: the provider's
+   * `defaultSchemes`); reads only, never verifies. `false` without a provider.
+   */
+  isPresent(ctx: HandlerContext, names: readonly string[]): boolean;
+  /**
    * Checks every `@Authenticate` of the registry and of the app's pipeline against the schemes of
    * the provider, at start (a lifecycle extension calls it).
    * @throws {DeveloperError} `leyyo.security.provider.none`, `leyyo.security.auth.unknown-scheme`.
@@ -91,6 +96,15 @@ class AuthSchemesImpl implements AuthSchemes {
     }
     ctx.set(AUTH_SCHEME, name);
     return true;
+  }
+
+  isPresent(ctx: HandlerContext, names: readonly string[]): boolean {
+    const security = securityArea.find();
+    if (security === undefined) {
+      return false;
+    }
+    const tried = names.length === 0 ? security.defaultSchemes : names;
+    return tried.some((n) => this._get(security, n, ctx.host.name).extract(ctx) !== undefined);
   }
 
   /** `error` with `WWW-Authenticate` of the schemes tried, when any of them has a challenge. */

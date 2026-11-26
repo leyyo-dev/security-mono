@@ -14,6 +14,7 @@ export {
   HasRole,
   LoadPermissions,
   Public,
+  ReadCaller,
   RequireScope,
 } from './security.ts';
 export {

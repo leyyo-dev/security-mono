@@ -208,6 +208,12 @@ must have `@Authenticate` in its chain, as far as it is known there: the app
 app (on a class) or the app and the class (on a method); a rule on a class needs it on the class
 or the app. Otherwise it is a `DeveloperError` (`leyyo.security.auth.no-authentication`).
 
+A `@Public` endpoint (or GraphQL operation) needs no credential, but the field rules still see a
+caller who sends one: `ReadCaller`, which the start adds to the app's `pipeline`, reads it there
+without ever refusing. A credential the schemes refuse is a call without a caller; the grants are
+loaded when the provider answers `loadPermissions`. A pipeline of your own (a test) adds it with
+`settings.use(registry.get(ReadCaller))`.
+
 ## Claims
 
 Any claim of the verified credential (`AUTH_CLAIMS`, JWT or another scheme) can be required:

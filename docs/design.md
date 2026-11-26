@@ -105,3 +105,28 @@ at start (`leyyo.core.security.none`, "no security layer").
 provider on every call, so a provider attached again in a test finds them filled. The decorators
 and engines read the provider with `provider.find(SecurityProvider)` when they run, never a copy
 made at attach.
+
+## The caller of a public call (graphql-210, 2026-11-26)
+
+`@Public` drops the security middleware (the handler compiler of leyyo/core by the tag
+`opens-security`, and GraphQL for an operation of public resolvers only), so `@Authenticate`
+never ran there and a field rule (`@CanView({ role: ['staff'] })`) hid the field from the staff
+too. `ReadCaller` reads the caller of such a call.
+
+- A check of this package, not tagged `security`, so `@Public` keeps it; it never refuses (it
+  answers `true`). Its `after` is `@Authenticate` and `@LoadPermissions`: where they run, the call
+  already has `AUTH_SCHEME` and it does nothing, so a credential is never verified twice on HTTP.
+  On GraphQL it runs at the operation, before a resolver's own `@Authenticate`, which verifies again
+  in its fork; only an operation with a resolver of its own `@Authenticate` pays it.
+- It reads only a call that carries a credential of the default schemes (`authSchemes.isPresent`).
+  An accepted one writes what `@Authenticate` writes; when the provider answers `loadPermissions`
+  it loads the grants too. A credential the schemes refuse is a call without a caller (a `debug`
+  line), not a 401: the endpoint is public, and a stale token of a browser must not lock a visitor
+  out of it. A failing `loadPermissions` (IAM down) leaves the caller without grants (a `warn`
+  line); the public call goes on.
+- The lifecycle extension of `@Authenticate` adds it to the global `pipeline` at the bootstrap
+  stage, before the bootstrap hooks where the servers compile their handlers and after the app's
+  own `pipeline.use(...)` calls, once. One copy for HTTP, GraphQL and every other context with a
+  caller, in the place that already reads the caller. A runtime given a `PipelineSettings` of its
+  own (tests) adds it there: `settings.use(registry.get(ReadCaller))`.
+- leyyo/core is not changed: its handler compiler keeps dropping the middleware tagged `security`.

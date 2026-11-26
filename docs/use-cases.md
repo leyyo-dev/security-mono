@@ -349,8 +349,14 @@ class Employee {
   `team` is as protected as a top-level field, named `team.1.pay` in the error.
 - `@Facet('salary')` lets data decide a field instead of rules in code (`facet` of the
   provider), closed by default; the `@Deny*` rules still win.
+- The rules hold on a `@Public` route or GraphQL operation too (2026-11-26): it needs no token,
+  but when the call sends one, `ReadCaller` reads the caller, so HR sees the salary on a public
+  page while an anonymous visitor does not. A token the schemes refuse is no caller there, never
+  a 401.
 
 **security-u22**
+
+**security-d197** security-t192, security-t193, security-t195 — A staff-only field on a public endpoint: Leyyo reads the caller when the call sends credentials and shows the field to the staff only, with no token required and a bad one never refused; in NestJS a public route skips the guard, so the field is the team's own check
 
 ## Conflicting decorators fail at start
 
