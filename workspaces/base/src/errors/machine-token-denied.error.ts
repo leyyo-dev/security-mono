@@ -1,10 +1,10 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** A machine token (no user) where the route needs a user. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'A signed-in user is needed',
   status: 403,
   group: 'security',
-  fqn: 'leyyo.security.MachineTokenDeniedError',
 })
 export class MachineTokenDeniedError extends ForbiddenError {}

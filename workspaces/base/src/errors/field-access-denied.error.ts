@@ -1,10 +1,10 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** The caller may not write some fields of the input; only the field names are given. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Not allowed to change {{fields}}',
   status: 403,
   group: 'security',
-  fqn: 'leyyo.security.FieldAccessDeniedError',
 })
 export class FieldAccessDeniedError extends ForbiddenError {}

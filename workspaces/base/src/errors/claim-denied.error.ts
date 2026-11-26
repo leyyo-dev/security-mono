@@ -1,10 +1,10 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** A claim has a value the call refuses. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'The claim {{claim}} is refused',
   status: 403,
   group: 'security',
-  fqn: 'leyyo.security.ClaimDeniedError',
 })
 export class ClaimDeniedError extends ForbiddenError {}

@@ -1,10 +1,10 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** The client the token was issued to is not one this route accepts. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'This client is not allowed',
   status: 403,
   group: 'security',
-  fqn: 'leyyo.security.ClientNotAllowedError',
 })
 export class ClientNotAllowedError extends ForbiddenError {}

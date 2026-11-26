@@ -1,10 +1,10 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** A gate refused the call; params `{ gate }`. 403. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'The gate {{gate}} is closed',
   status: 403,
   group: 'security',
-  fqn: 'leyyo.security.GateClosedError',
 })
 export class GateClosedError extends ForbiddenError {}

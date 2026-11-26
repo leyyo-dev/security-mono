@@ -1,10 +1,10 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** The token was not made for this service. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'The token is not meant for this service',
   status: 403,
   group: 'security',
-  fqn: 'leyyo.security.AudienceNotAllowedError',
 })
 export class AudienceNotAllowedError extends ForbiddenError {}

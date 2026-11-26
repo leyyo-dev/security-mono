@@ -1,10 +1,10 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** The token was got on behalf of someone (`act`) where the route refuses it. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Acting on behalf of another is not allowed',
   status: 403,
   group: 'security',
-  fqn: 'leyyo.security.DelegationDeniedError',
 })
 export class DelegationDeniedError extends ForbiddenError {}

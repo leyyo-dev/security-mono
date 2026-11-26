@@ -1,10 +1,10 @@
 import { BadRequestError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** The call carries credentials of more than one scheme. 400. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Send the credentials of one scheme only',
   status: 400,
   group: 'security',
-  fqn: 'leyyo.security.MultipleCredentialsError',
 })
 export class MultipleCredentialsError extends BadRequestError {}

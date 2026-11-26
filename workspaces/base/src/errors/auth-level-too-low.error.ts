@@ -1,10 +1,10 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** The authentication level (`acr`) is lower than the route needs. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'A stronger sign-in is needed',
   status: 403,
   group: 'security',
-  fqn: 'leyyo.security.AuthLevelTooLowError',
 })
 export class AuthLevelTooLowError extends ForbiddenError {}
