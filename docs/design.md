@@ -37,7 +37,8 @@ chooses from), `gates()` (gates of the provider next to the `@GateHandler` metho
   check: a missing list refuses.
 - The field rules fail closed instead (2026-11-27, user's decision): `fieldAccess` catches
   `grants-not-loaded` of a `@Deny*` field rule and denies the field, hidden on read and a 403
-  (`FieldAccessDeniedError`) on write, and warns once per call with the caller's `sub`, no
+  (`FieldAccessDeniedError`) on write, and warns once per call with the authentication scheme, no
+  personal id (the writers would mask a `sub`; the correlation id ties it to the call) and no
   grants. `ReadCaller` on a `@Public` route reads a caller without grants when the provider has
   no `loadPermissions` or IAM is down; a 500 there would take a public page down for every
   signed-in visitor. An endpoint rule guards the whole call, so it stays a 500: a

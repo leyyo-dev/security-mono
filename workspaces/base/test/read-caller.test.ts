@@ -243,9 +243,10 @@ describe('ReadCaller', () => {
       const warned = lines.filter(
         (l) => l.level === 'warn' && l.message.startsWith('grants of the caller not loaded'),
       );
-      // Two fields denied, one warning for the call, with the caller's id and no grants.
+      // Two fields denied, one warning for the call, with the scheme, no personal id and no grants.
       assert.equal(warned.length, 1);
-      testMatch.like(warned[0], { fields: { caller: 'guest' } });
+      testMatch.like(warned[0], { fields: { scheme: 'bearer' } });
+      assert.equal((warned[0]?.fields as Record<string, unknown>)['caller'], undefined);
       // Anonymous: no caller, nothing to deny by, the fields show.
       testMatch.like(await run('open', undefined, RideApi), {
         ok: true,

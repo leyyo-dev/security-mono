@@ -6,7 +6,7 @@ import {
   fieldsOf,
   isDto,
   shapeClassOf,
-  AUTH_CLAIMS,
+  AUTH_SCHEME,
   GROUPS,
   Key,
   logger,
@@ -539,9 +539,10 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
       }
       scope.set(GRANTS_UNKNOWN_WARNED, true);
     }
-    const sub = caller.find(AUTH_CLAIMS)?.['sub'];
+    // No personal id: the log writers mask a subject anyway; the correlation id ties the line to
+    // the call, and the scheme says which provider left the grants out.
     log.warn('grants of the caller not loaded; fields with a deny rule are denied', {
-      caller: typeof sub === 'string' || typeof sub === 'number' ? String(sub) : undefined,
+      scheme: caller.find(AUTH_SCHEME),
       rule: e.params['rule'],
       list: e.params['list'],
     });
