@@ -14,6 +14,7 @@ import {
   builtin,
   defineCheck,
   DeveloperError,
+  catalog,
   ForbiddenError,
   GROUPS,
   lifecycleExtensions,
@@ -23,6 +24,7 @@ import {
   registry,
   ROLES,
   UnauthorizedError,
+  type AnyClass,
   type CheckFailure,
   type HandlerContext,
   type DecoratorRef,
@@ -406,13 +408,14 @@ function callerRules(): readonly DecoratorRef[] {
  * Checks at start that every rule that reads the caller (`callerRules`) has `@Authenticate` in its chain,
  * as far as the chain is known here: the global `pipeline` (app), the class and the method, with
  * `@Public` dropping the app (on a class) or the app and the class (on a method). A rule on a
- * class needs `@Authenticate` on the class or the app.
+ * class needs `@Authenticate` on the class or the app. With `classes`, only those (a unit loaded
+ * after the start).
  * @throws {DeveloperError} `leyyo.security.auth.no-authentication`.
  */
-function verifyAuthentication(): void {
+function verifyAuthentication(classes?: readonly AnyClass[]): void {
   const authenticate = registry.get(Authenticate);
   for (const rule of callerRules()) {
-    for (const cls of registry.classesBy(rule)) {
+    for (const cls of securityArea.classesOf(rule, classes)) {
       for (const { member } of registry.decoratorsOf(cls, { def: rule })) {
         if (!chainHas(authenticate, cls, member)) {
           const where = member === undefined ? cls.name : `${cls.name}.${member}`;
@@ -470,10 +473,11 @@ const GROUP_RULES = ['leyyo.security.HasGroup', 'leyyo.security.DenyGroup'];
  * Checks at start that every permission, role and group rule has `@LoadPermissions` in its chain
  * (as `verifyAuthentication` reads the chain). Without it the grants are never loaded: a `Has*`
  * rule refuses everyone, a `Deny*` rule would let everyone through. The group rules need it only
- * when no scheme writes the groups from the token (`groupsFromToken` of the provider).
+ * when no scheme writes the groups from the token (`groupsFromToken` of the provider). With
+ * `classes`, only those (a unit loaded after the start).
  * @throws {DeveloperError} `leyyo.security.auth.no-grants`.
  */
-function verifyGrants(): void {
+function verifyGrants(classes?: readonly AnyClass[]): void {
   const load = registry.get(LoadPermissions);
   const isGroupsFromToken = securityArea.find()?.groupsFromToken() === true;
   const rules = registry
@@ -482,7 +486,7 @@ function verifyGrants(): void {
       (d) => GRANT_RULES.includes(d.fqn) && !(isGroupsFromToken && GROUP_RULES.includes(d.fqn)),
     );
   for (const rule of rules) {
-    for (const cls of registry.classesBy(rule)) {
+    for (const cls of securityArea.classesOf(rule, classes)) {
       for (const { member } of registry.decoratorsOf(cls, { def: rule })) {
         if (!chainHas(load, cls, member)) {
           const where = member === undefined ? cls.name : `${cls.name}.${member}`;
@@ -502,8 +506,9 @@ function verifyGrants(): void {
   }
 }
 
-// At start: a rule on the caller's grants never runs without authentication or without its
-// grants loaded, and the grants come from a provider that answers them.
+// At start, and for the classes of every unit loaded later: a rule on the caller's grants never
+// runs without authentication or without its grants loaded, and the grants come from a provider
+// that answers them.
 lifecycleExtensions.add({
   name: 'leyyo.security.Authenticate',
   // Before the bootstrap hooks, where the servers compile their handlers; after the app's own
@@ -516,9 +521,21 @@ lifecycleExtensions.add({
     return Promise.resolve();
   },
   attach: () => {
-    verifyAuthentication();
-    verifyGrants();
-    securityArea.requireHook(registry.get(LoadPermissions), 'loadPermissions', 'LoadPermissions');
-    return () => undefined;
+    const verify = (classes?: readonly AnyClass[]): void => {
+      verifyAuthentication(classes);
+      verifyGrants(classes);
+      securityArea.requireHook(
+        registry.get(LoadPermissions),
+        'loadPermissions',
+        'LoadPermissions',
+        classes,
+      );
+    };
+    verify();
+    // A unit loaded after the start (a lazy controller, listener, job, ...) brings classes the
+    // start never saw: they are checked before they serve, and one that fails fails the load.
+    return catalog.onLoaded(({ classes }) => {
+      verify(classes);
+    });
   },
 });

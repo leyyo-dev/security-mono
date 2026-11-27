@@ -35,6 +35,13 @@ Stereotypes (`src/stereotypes.ts` of `base`): every middleware is wrapped in
 field access decorator in `accessRule(...)` (`access`); `@Policy` gives its class the `policy`
 stereotype.
 
+Start checks (the lifecycle extensions of `base`: `@Authenticate` in the chain, `@LoadPermissions`
+for the grant rules, the ACR levels, the schemes, the provider hooks, the gates, the record reads,
+`@Authorize` on reads) run at start over the registry and again, through `catalog.onLoaded` of
+`@leyyo/core`, over the classes of every unit loaded after the start (a lazy controller, listener,
+worker, job): a class that fails one fails its load with the check's own key and never serves.
+A new start check takes the classes (`securityArea.classesOf(def, classes)`) and does the same.
+
 ## Tests
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, named by their id

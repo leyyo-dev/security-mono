@@ -1,5 +1,6 @@
 import {
   builtin,
+  catalog,
   defineCheck,
   DeveloperError,
   lifecycleExtensions,
@@ -60,10 +61,11 @@ export interface Gates {
   ): boolean;
   /**
    * Checks the names of every `@Gate` of the registry, at start (a lifecycle extension calls it
-   * after attaching the `@GateHandler` methods).
+   * after attaching the `@GateHandler` methods); with `classes`, those of the classes only (a unit
+   * loaded after the start, `catalog.onLoaded`).
    * @throws {DeveloperError} `leyyo.security.gate.unknown`.
    */
-  verify(): void;
+  verify(classes?: readonly AnyClass[]): void;
   /** Forgets the gates. Only for tests. */
   $testReset(): void;
 }
@@ -120,9 +122,10 @@ class GatesImpl implements Gates {
     );
   }
 
-  verify(): void {
+  verify(classes?: readonly AnyClass[]): void {
     const security = securityArea.find();
-    for (const name of Object.keys(this._provided())) {
+    // The gates themselves were checked at start; a loaded unit only names them.
+    for (const name of classes === undefined ? Object.keys(this._provided()) : []) {
       if (this._checks.has(name)) {
         throw new DeveloperError(
           'leyyo.security.gate.gate-set',
@@ -136,7 +139,7 @@ class GatesImpl implements Gates {
         );
       }
     }
-    for (const cls of registry.classesBy(gateDef)) {
+    for (const cls of securityArea.classesOf(gateDef, classes)) {
       for (const entry of registry.decoratorsOf(cls, { def: gateDef })) {
         for (const name of entry.options as readonly string[]) {
           this._get(name, cls.name);
@@ -310,7 +313,12 @@ lifecycleExtensions.add({
       }
     }
     gates.verify();
+    // A `@Gate` of a unit loaded after the start names a known gate, or the load fails.
+    const stop = catalog.onLoaded(({ classes }) => {
+      gates.verify(classes);
+    });
     return () => {
+      stop();
       for (const name of added) {
         gatesImpl.remove(name);
       }

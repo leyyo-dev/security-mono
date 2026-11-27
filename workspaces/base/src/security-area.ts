@@ -1,4 +1,11 @@
-import { DeveloperError, pipeline, provider, registry, type DecoratorRef } from '@leyyo/core';
+import {
+  DeveloperError,
+  pipeline,
+  provider,
+  registry,
+  type AnyClass,
+  type DecoratorRef,
+} from '@leyyo/core';
 import { SecurityProvider } from './security-provider.ts';
 
 /** The methods of `SecurityProvider` without a default, which a used decorator needs. */
@@ -20,17 +27,28 @@ export interface SecurityArea {
   /** Whether the provider overrides a method without a default. */
   answers(value: SecurityProvider, method: RequiredHook): boolean;
   /**
+   * The classes that carry the decorator: every class of the registry (at start), or those of
+   * `classes` (the classes of a unit loaded after the start, `catalog.onLoaded`).
+   */
+  classesOf(def: DecoratorRef, classes?: readonly AnyClass[]): readonly AnyClass[];
+  /**
    * Checks at start that a decorator in use has a provider that answers its method (a lifecycle
-   * extension of the decorator's module calls it).
+   * extension of the decorator's module calls it); with `classes`, only whether one of them uses it
+   * (a unit loaded after the start).
    * @throws {DeveloperError} `leyyo.security.provider.none`, `leyyo.security.provider.missing-hook`.
    */
-  requireHook(def: DecoratorRef, method: RequiredHook, decorator: string): void;
+  requireHook(
+    def: DecoratorRef,
+    method: RequiredHook,
+    decorator: string,
+    classes?: readonly AnyClass[],
+  ): void;
   /**
    * Checks at start that a decorator in use (on a class, a method or the app's pipeline) has a
-   * provider.
+   * provider; with `classes`, only whether one of them uses it (a unit loaded after the start).
    * @throws {DeveloperError} `leyyo.security.provider.none`.
    */
-  requireProvider(def: DecoratorRef, decorator: string): void;
+  requireProvider(def: DecoratorRef, decorator: string, classes?: readonly AnyClass[]): void;
 }
 
 class SecurityAreaImpl implements SecurityArea {
@@ -50,8 +68,19 @@ class SecurityAreaImpl implements SecurityArea {
     return value[method] !== SecurityProvider.prototype[method];
   }
 
-  requireHook(def: DecoratorRef, method: RequiredHook, decorator: string): void {
-    const where = this._usedAt(def);
+  classesOf(def: DecoratorRef, classes?: readonly AnyClass[]): readonly AnyClass[] {
+    return classes === undefined
+      ? registry.classesBy(def)
+      : classes.filter((c) => registry.has(c, def));
+  }
+
+  requireHook(
+    def: DecoratorRef,
+    method: RequiredHook,
+    decorator: string,
+    classes?: readonly AnyClass[],
+  ): void {
+    const where = this._usedAt(def, classes);
     if (where === undefined) {
       return;
     }
@@ -72,20 +101,25 @@ class SecurityAreaImpl implements SecurityArea {
     }
   }
 
-  requireProvider(def: DecoratorRef, decorator: string): void {
-    const where = this._usedAt(def);
+  requireProvider(def: DecoratorRef, decorator: string, classes?: readonly AnyClass[]): void {
+    const where = this._usedAt(def, classes);
     if (where !== undefined && this.find() === undefined) {
       throw this._none(where, decorator);
     }
   }
 
-  /** The first place the decorator is used: a class, or the app's pipeline. */
-  private _usedAt(def: DecoratorRef): string | undefined {
-    const [cls] = registry.classesBy(def);
+  /**
+   * The first place the decorator is used: a class, or the app's pipeline; with `classes`, one of
+   * them only (the pipeline was checked at start).
+   */
+  private _usedAt(def: DecoratorRef, classes?: readonly AnyClass[]): string | undefined {
+    const [cls] = this.classesOf(def, classes);
     if (cls !== undefined) {
       return cls.name;
     }
-    return pipeline.middleware.some((m) => m.def === def) ? 'pipeline' : undefined;
+    return classes === undefined && pipeline.middleware.some((m) => m.def === def)
+      ? 'pipeline'
+      : undefined;
   }
 
   private _none(where: string, decorator?: string): DeveloperError {

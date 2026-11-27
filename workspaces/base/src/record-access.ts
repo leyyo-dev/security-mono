@@ -1,12 +1,12 @@
 import {
   asl,
   builtin,
+  catalog,
   config,
   defineCheck,
   DeveloperError,
   lifecycleExtensions,
   pipeline,
-  registry,
   testResets,
   token,
   type AnyClass,
@@ -100,11 +100,12 @@ export interface RecordAccess {
   ): Promise<readonly RecordCondition[] | 'none' | undefined>;
   /**
    * Checks at start that the `@AuthorizeQuery` and `@AuthorizeRecord` of the registry have a
-   * provider that answers `recordSubject` and an applier (a lifecycle extension calls it).
+   * provider that answers `recordSubject` and an applier (a lifecycle extension calls it); with
+   * `classes`, those of the classes only (a unit loaded after the start, `catalog.onLoaded`).
    * @throws {DeveloperError} `leyyo.security.provider.none`,
    * `leyyo.security.provider.missing-hook`, `leyyo.security.record.no-applier`.
    */
-  verify(): void;
+  verify(classes?: readonly AnyClass[]): void;
   /** Forgets the applier. Only for tests. */
   $testReset(): void;
 }
@@ -171,16 +172,16 @@ class RecordAccessImpl implements RecordAccess {
     return where;
   }
 
-  verify(): void {
+  verify(classes?: readonly AnyClass[]): void {
     for (const def of [authorizeQueryDef, authorizeRecordDef]) {
       // On a class, or for the whole app (`pipeline.use(...)`): both name an action to filter by.
-      const [cls] = registry.classesBy(def);
-      const isAppWide = pipeline.middleware.some((m) => m.def === def);
+      const [cls] = securityArea.classesOf(def, classes);
+      const isAppWide = classes === undefined && pipeline.middleware.some((m) => m.def === def);
       if (cls === undefined && !isAppWide) {
         continue;
       }
       const where = cls?.name ?? 'the app pipeline';
-      securityArea.requireHook(def, 'recordSubject', def.fqn.split('.').pop() ?? def.fqn);
+      securityArea.requireHook(def, 'recordSubject', def.fqn.split('.').pop() ?? def.fqn, classes);
       if (this._applier === undefined) {
         throw new DeveloperError(
           'leyyo.security.record.no-applier',
@@ -339,6 +340,9 @@ lifecycleExtensions.add({
   name: 'leyyo.security.record-access',
   attach: () => {
     recordAccess.verify();
-    return () => undefined;
+    // The classes of a unit loaded after the start are checked before they serve.
+    return catalog.onLoaded(({ classes }) => {
+      recordAccess.verify(classes);
+    });
   },
 });

@@ -1,5 +1,6 @@
 import {
   AUTH_SCHEME,
+  catalog,
   DeveloperError,
   BaseError,
   errorHeaders,
@@ -7,6 +8,7 @@ import {
   lifecycleExtensions,
   pipeline,
   registry,
+  type AnyClass,
   type HandlerContext,
 } from '@leyyo/core';
 import { MultipleCredentialsError } from './errors/multiple-credentials.error.ts';
@@ -57,10 +59,11 @@ export interface AuthSchemes {
   isPresent(ctx: HandlerContext, names: readonly string[]): boolean;
   /**
    * Checks every `@Authenticate` of the registry and of the app's pipeline against the schemes of
-   * the provider, at start (a lifecycle extension calls it).
+   * the provider, at start (a lifecycle extension calls it); with `classes`, those of the classes
+   * only (a unit loaded after the start, `catalog.onLoaded`).
    * @throws {DeveloperError} `leyyo.security.provider.none`, `leyyo.security.auth.unknown-scheme`.
    */
-  verify(): void;
+  verify(classes?: readonly AnyClass[]): void;
 }
 
 const AUTHENTICATE = 'leyyo.security.Authenticate';
@@ -121,9 +124,9 @@ class AuthSchemesImpl implements AuthSchemes {
       : errorHeaders.set(error, { 'WWW-Authenticate': challenges.join(', ') });
   }
 
-  verify(): void {
+  verify(classes?: readonly AnyClass[]): void {
     const def = registry.get(AUTHENTICATE);
-    securityArea.requireProvider(def, 'Authenticate');
+    securityArea.requireProvider(def, 'Authenticate', classes);
     const security = securityArea.find();
     if (security === undefined) {
       return;
@@ -135,10 +138,10 @@ class AuthSchemesImpl implements AuthSchemes {
         this._get(security, name, where);
       }
     };
-    if (pipeline.middleware.some((m) => m.def === def)) {
+    if (classes === undefined && pipeline.middleware.some((m) => m.def === def)) {
       check(undefined, 'pipeline');
     }
-    for (const cls of registry.classesBy(def)) {
+    for (const cls of securityArea.classesOf(def, classes)) {
       for (const entry of registry.decoratorsOf(cls, { def })) {
         check(entry.options as readonly string[] | undefined, cls.name);
       }
@@ -171,6 +174,9 @@ lifecycleExtensions.add({
   name: 'leyyo.security.auth-schemes',
   attach: () => {
     authSchemes.verify();
-    return () => undefined;
+    // The classes of a unit loaded after the start are checked before they serve.
+    return catalog.onLoaded(({ classes }) => {
+      authSchemes.verify(classes);
+    });
   },
 });

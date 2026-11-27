@@ -1,6 +1,7 @@
 import {
   builtin,
   callScope,
+  catalog,
   container as globalContainer,
   defineCheck,
   defineInterceptor,
@@ -87,10 +88,11 @@ export interface PolicyEngine extends PolicyView<object> {
    * GraphQL query, field or subscription (a lifecycle extension calls it). `@Authorize` checks
    * the handler's result, so on a route that writes the write would commit before the 403; an
    * endpoint that says nothing about it (WebSocket, gRPC, events, ...) counts as a write.
-   * Checks the classes of the container, or every class of the registry without one.
+   * Checks the classes of the container, or every class of the registry without one; with
+   * `classes`, those only (a unit loaded after the start, `catalog.onLoaded`).
    * @throws {DeveloperError} `leyyo.security.policy.authorize-write`.
    */
-  verify(container?: Container): void;
+  verify(container?: Container, classes?: readonly AnyClass[]): void;
 }
 
 const policyDef = builtin('leyyo.security.Policy', () =>
@@ -254,12 +256,14 @@ class PolicyEngineImpl implements PolicyEngine {
     );
   }
 
-  verify(container?: Container): void {
-    const classes =
-      container === undefined
-        ? registry.classesBy(authorizeDef)
-        : container.classesBy(authorizeDef);
-    for (const cls of classes) {
+  verify(container?: Container, classes?: readonly AnyClass[]): void {
+    const checked =
+      classes !== undefined
+        ? classes.filter((c) => registry.has(c, authorizeDef))
+        : container === undefined
+          ? registry.classesBy(authorizeDef)
+          : container.classesBy(authorizeDef);
+    for (const cls of checked) {
       for (const { member } of registry.decoratorsOf(cls, { def: authorizeDef })) {
         if (member === undefined) {
           continue;
@@ -476,7 +480,10 @@ lifecycleExtensions.add({
   name: 'leyyo.security.LoadSubject',
   attach: () => {
     securityArea.requireHook(registry.get(LoadSubject), 'loadSubject', 'LoadSubject');
-    return () => undefined;
+    // The classes of a unit loaded after the start are checked before they serve.
+    return catalog.onLoaded(({ classes }) => {
+      securityArea.requireHook(registry.get(LoadSubject), 'loadSubject', 'LoadSubject', classes);
+    });
   },
 });
 
@@ -610,6 +617,9 @@ lifecycleExtensions.add({
   name: 'leyyo.security.policy',
   attach: (container) => {
     policy.verify(container);
-    return () => undefined;
+    // The classes of a unit loaded after the start are checked before they serve.
+    return catalog.onLoaded(({ classes }) => {
+      policy.verify(undefined, classes);
+    });
   },
 });

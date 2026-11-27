@@ -1,11 +1,13 @@
 import {
   AUTH_CLAIMS,
   builtin,
+  catalog,
   config,
   defineCheck,
   DeveloperError,
   lifecycleExtensions,
   registry,
+  type AnyClass,
   type HandlerContext,
 } from '@leyyo/core';
 import { securityMiddleware } from './stereotypes.ts';
@@ -337,25 +339,34 @@ registry.get(AllowM2m).conflicts(RequireAcr, RequireAmr, MaxAuthAge);
 // Only machines and only users exclude each other; a machine has no sign-in to check either.
 registry.get(RequireM2m).conflicts(DenyM2m, RequireAcr, RequireAmr, MaxAuthAge);
 
-// At start the config is loaded: every level of `@RequireAcr` must be one of SECURITY_ACR_LEVELS.
+// At start the config is loaded: every level of `@RequireAcr` must be one of SECURITY_ACR_LEVELS;
+// the classes of a unit loaded later are checked before they serve.
 lifecycleExtensions.add({
   name: 'leyyo.security.RequireAcr',
   attach: () => {
-    const levels = settings().acrLevels;
-    for (const cls of registry.classesBy(requireAcrDef)) {
-      for (const entry of registry.decoratorsOf(cls, { def: requireAcrDef })) {
-        acrRankOf(entry.options as string, levels);
+    const verify = (classes?: readonly AnyClass[]): void => {
+      const levels = settings().acrLevels;
+      for (const cls of securityArea.classesOf(requireAcrDef, classes)) {
+        for (const entry of registry.decoratorsOf(cls, { def: requireAcrDef })) {
+          acrRankOf(entry.options as string, levels);
+        }
       }
-    }
-    return () => undefined;
+    };
+    verify();
+    return catalog.onLoaded(({ classes }) => {
+      verify(classes);
+    });
   },
 });
 
-// At start: a route that requires a bound token needs the verifier of its proof.
+// At start, and for the classes of a unit loaded later: a route that requires a bound token needs
+// the verifier of its proof.
 lifecycleExtensions.add({
   name: 'leyyo.security.RequireBoundToken',
   attach: () => {
     securityArea.requireHook(requireBoundDef, 'verifyBinding', 'RequireBoundToken');
-    return () => undefined;
+    return catalog.onLoaded(({ classes }) => {
+      securityArea.requireHook(requireBoundDef, 'verifyBinding', 'RequireBoundToken', classes);
+    });
   },
 });
