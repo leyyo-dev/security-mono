@@ -469,6 +469,29 @@ class ReportController {}
 
 **security-u181** security-t178, security-t179, security-t180
 
+## Lazy classes held to the start checks (2026-11-28)
+
+**Situation.** An orders service marks its reports controller and a refund listener `@Lazy()`,
+so their files load on first use. A developer adds `@DenyPermission('refund:approve')` to the
+listener and forgets `@LoadPermissions`: the deny rule would read an empty list and let every
+caller through. At start this stops the application; the listener, though, loads only later.
+
+**In NestJS.** Guards are checked when they run, never at bootstrap; a missing step in the chain
+shows up as a caller who got through.
+
+**What Leyyo offers.** Every start check of `@leyyo/security` runs again over the classes of each
+unit loaded after the start, before any of them is created or called (`catalog.onLoaded` of
+`@leyyo/core`). A class that fails one fails its load with the check's own key
+(`leyyo.security.auth.no-grants`), logged at `error`: the lazy controller answers that call with
+the hidden 500, the listener's message try fails, and the next use checks again.
+
+**What it brings.**
+
+- Lazy loading never opens a hole the start would have refused (fail closed).
+- The same keys and the same fixes as at start.
+
+**security-u218** security-t214, security-t215, security-t216
+
 ## Passport strategies and claims mappers (planned, todo [5])
 
 **Situation.** Federated sign-in needs Google, Microsoft or SAML strategies; Keycloak puts roles

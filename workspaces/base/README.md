@@ -370,3 +370,38 @@ User groups come with the permissions (`@LoadPermissions`), never from the token
 the group rules run after loading them. `permissionCheck.has(action, resource)` answers from the
 permissions of the call, named `<resource>:<action>` or `glo:<action>`; `this:<action>` asks for the
 project group.
+
+## Classes loaded after the start
+
+The start checks above (the provider and its hooks, `@Authenticate` and `@LoadPermissions` in the
+chain, the ACR levels, the schemes, the gates, the record reads, `@Authorize` on reads) run over
+every class loaded at start. A lazy class (`@Lazy()` of `@leyyo/core`: a controller, a listener, a
+worker, a subscriber, a job) loads later, on its first use, so the start never saw it. Each check
+therefore runs again over the classes of every unit loaded after the start (`catalog.onLoaded` of
+`@leyyo/core`), when its files are imported and before any of its classes is created or called:
+
+| Key                                     | A late class that                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| `leyyo.security.auth.no-authentication` | has a permission, role or group rule without `@Authenticate` in its chain |
+| `leyyo.security.auth.no-grants`         | has such a rule without `@LoadPermissions` in its chain                   |
+| `leyyo.security.provider.none`          | uses a security decorator while no provider is attached                   |
+| `leyyo.security.provider.missing-hook`  | uses a decorator whose method the provider does not override              |
+| `leyyo.security.token.unknown-acr`      | names an ACR level `SECURITY_ACR_LEVELS` does not have                    |
+| `leyyo.security.auth.unknown-scheme`    | names a scheme the provider does not have in `@Authenticate`              |
+| `leyyo.security.record.no-applier`      | has `@AuthorizeQuery` or `@AuthorizeRecord` without an applier            |
+| `leyyo.security.policy.authorize-write` | has `@Authorize` on an endpoint that writes                               |
+| `leyyo.security.gate.unknown`           | names a gate in `@Gate` that is not registered                            |
+
+A class that fails one fails closed: the load of its unit fails with the `DeveloperError` of the
+check, its own key kept, and is logged at `error` with it; nothing of the unit is created, so the
+class never serves. The caller sees the failure of a lazy load: a lazy controller answers that call
+with the hidden 500 (`leyyo.core.InternalError`; the check's key is in the log line `a lazy
+controller could not be loaded`), a lazy listener fails that try of its message, a lazy job that
+run. The next use loads and checks again; fix the class (or the chain: `@Authenticate` and
+`@LoadPermissions` on the app, the class or the method) and deploy. `LEYYO_LAZY=off` loads every
+lazy class before the start, so the tests find such a class at start, as an eager one.
+
+The app's pipeline was checked at start and is not checked again. Two limits remain: a module
+imported with a plain `import()` after the start, outside the catalog, is not checked, and a
+`@GateHandler` method of a lazy class registers no gate (register those on a class loaded at
+start, or with `gates.register`).
