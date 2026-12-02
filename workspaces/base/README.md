@@ -375,6 +375,36 @@ the group rules run after loading them. `permissionCheck.has(action, resource)` 
 permissions of the call, named `<resource>:<action>` or `glo:<action>`; `this:<action>` asks for the
 project group.
 
+## Isolated workers
+
+A class marked `@Lazy() @Isolated()` of `@leyyo/core` runs each call in a worker thread of its own
+(an isolated route of `@leyyo/server`, a queue job, a listener's message). The security provider,
+its keys and its IAM never go into a worker (common-1683, decided by the user on 2026-12-02):
+
+- The HTTP server authenticates the caller of an isolated route on the main thread, with
+  `@Authenticate` (tag `authenticates`) and `@LoadPermissions` (tag `loads-grants`), before the
+  worker starts; a refused caller never starts one. Only what the caller proved crosses:
+  `AUTH_SCHEME`, `AUTH_CLAIMS`, `PERMISSIONS`, `ROLES`, `GROUPS` and the caller's ids, never
+  `AUTH_TOKEN` (security-t226).
+- In the worker, with no provider attached, the area answers from that caller through a stand-in
+  of the main thread's provider (`CarriedSecurityProvider`, internal): `@Authenticate` passes for a
+  caller the main thread verified in one of the route's schemes (else 401), `@LoadPermissions`
+  takes the carried grants, the permission, role and group rules, the field rules and
+  `permissionCheck` give the default answers on them.
+- What the main thread's provider answers itself cannot be asked in the worker: an override of
+  `hasPermission`, `denyPermission`, `hasRole`, `denyRole`, `hasGroup`, `denyGroup`, `isMachine` or
+  `facet` is refused there (`leyyo.security.isolated.answer-on-main`, security-t227) instead of
+  answered by the default, which could let a deny pass. The main thread hands its workers which
+  answers those are (`isolated.$leyyo.defineHandover('leyyo.security', ...)`), with its default
+  schemes and `groupsFromToken`.
+- What needs the provider itself fails closed in a worker: `loadSubject` (`@LoadSubject`,
+  `@Authorize`), `recordSubject` (`@AuthorizeQuery`, `@AuthorizeRecord`) and `verifyBinding`
+  (`@RequireBoundToken`) are `leyyo.security.isolated.main-thread-only`; `@LoadPermissions` without
+  carried grants is `leyyo.security.isolated.grants-not-carried`. Make those checks on the main
+  thread, in a class that is not isolated, and call the heavy work through its handle.
+- A worker whose main thread has no provider has no stand-in either: a security decorator there
+  fails as without a provider (`leyyo.security.provider.none`).
+
 ## Classes loaded after the start
 
 The start checks above (the provider and its hooks, `@Authenticate` and `@LoadPermissions` in the

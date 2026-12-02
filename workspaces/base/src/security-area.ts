@@ -6,6 +6,7 @@ import {
   type AnyClass,
   type DecoratorRef,
 } from '@leyyo/core';
+import { carriedSecurity } from './carried-security.ts';
 import { SecurityProvider } from './security-provider.ts';
 
 /** The methods of `SecurityProvider` without a default, which a used decorator needs. */
@@ -17,7 +18,10 @@ type RequiredHook = 'loadPermissions' | 'loadSubject' | 'recordSubject' | 'verif
  * @internal
  */
 export interface SecurityArea {
-  /** The attached provider, or `undefined`. */
+  /**
+   * The attached provider, or `undefined`; in an isolated worker without one, the stand-in that
+   * answers from the caller the main thread verified (`CarriedSecurityProvider`).
+   */
   find(): SecurityProvider | undefined;
   /**
    * The attached provider.
@@ -53,7 +57,7 @@ export interface SecurityArea {
 
 class SecurityAreaImpl implements SecurityArea {
   find(): SecurityProvider | undefined {
-    return provider.find(SecurityProvider);
+    return provider.find(SecurityProvider) ?? carriedSecurity.find();
   }
 
   get(where: string): SecurityProvider {

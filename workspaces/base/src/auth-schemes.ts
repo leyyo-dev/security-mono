@@ -12,6 +12,7 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { MultipleCredentialsError } from './errors/multiple-credentials.error.ts';
+import { CarriedSecurityProvider } from './carried-security.ts';
 import { securityArea } from './security-area.ts';
 import type { SecurityProvider } from './security-provider.ts';
 
@@ -71,6 +72,10 @@ const AUTHENTICATE = 'leyyo.security.Authenticate';
 class AuthSchemesImpl implements AuthSchemes {
   async authenticate(ctx: HandlerContext, names: readonly string[]): Promise<boolean> {
     const security = securityArea.get(ctx.host.name);
+    if (security instanceof CarriedSecurityProvider) {
+      // An isolated worker: the main thread verified the caller before it started.
+      return security.authenticateCarried(ctx, names);
+    }
     const found: [string, AuthScheme, string][] = [];
     const tried = names.length === 0 ? security.defaultSchemes : names;
     for (const name of tried) {
@@ -103,7 +108,8 @@ class AuthSchemesImpl implements AuthSchemes {
 
   isPresent(ctx: HandlerContext, names: readonly string[]): boolean {
     const security = securityArea.find();
-    if (security === undefined) {
+    // In an isolated worker the credentials stayed on the main thread.
+    if (security === undefined || security instanceof CarriedSecurityProvider) {
       return false;
     }
     const tried = names.length === 0 ? security.defaultSchemes : names;
@@ -128,7 +134,8 @@ class AuthSchemesImpl implements AuthSchemes {
     const def = registry.get(AUTHENTICATE);
     securityArea.requireProvider(def, 'Authenticate', classes);
     const security = securityArea.find();
-    if (security === undefined) {
+    // The schemes are the main thread's, checked there at its start.
+    if (security === undefined || security instanceof CarriedSecurityProvider) {
       return;
     }
     const check = (names: readonly string[] | undefined, where: string): void => {

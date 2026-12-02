@@ -1,4 +1,12 @@
-import { callScope, fieldGuard, permissionCheck, provider, testResets } from '@leyyo/core';
+import {
+  callScope,
+  fieldGuard,
+  isolated,
+  permissionCheck,
+  provider,
+  testResets,
+} from '@leyyo/core';
+import { carriedSecurity } from './carried-security.ts';
 import { fieldAccess } from './field-access.ts';
 import { permissionEvaluation } from './permission-evaluation.ts';
 import { SecurityProvider } from './security-provider.ts';
@@ -38,6 +46,12 @@ class SecurityAreaHooks {
 }
 
 const securityAreaHooks = new SecurityAreaHooks();
+
+// An isolated worker has no provider attached: the stand-in of the main thread's answers the
+// hooks there, from the caller the main thread verified.
+if (isolated.isWorker && carriedSecurity.find() !== undefined) {
+  securityAreaHooks.fill();
+}
 
 provider.defineArea<SecurityProvider>({
   area: 'security',

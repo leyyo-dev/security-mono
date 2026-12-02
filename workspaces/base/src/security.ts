@@ -84,7 +84,8 @@ const authenticateDef = builtin('leyyo.security.Authenticate', () =>
     defineCheck<readonly string[] | undefined>({
       fqn: 'leyyo.security.Authenticate',
       contexts: SECURED_CONTEXTS,
-      tags: ['security'],
+      // `authenticates`: the HTTP server runs it on the main thread for an isolated route.
+      tags: ['security', 'authenticates'],
       failure: UNAUTHENTICATED,
       validate: (names) => {
         if (names?.some((n) => n.trim() === '') === true) {
@@ -195,7 +196,8 @@ const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
     defineCheck({
       fqn: 'leyyo.security.LoadPermissions',
       contexts: SECURED_CONTEXTS,
-      tags: ['security'],
+      // `loads-grants`: the HTTP server runs it on the main thread for an isolated route.
+      tags: ['security', 'loads-grants'],
       after: [Authenticate],
       failure: FORBIDDEN,
       callback: async (ctx: HandlerContext) => {
