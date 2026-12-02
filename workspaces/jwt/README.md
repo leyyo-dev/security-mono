@@ -54,6 +54,13 @@ npm install @leyyo/core @leyyo/server @leyyo/caller @leyyo/security @leyyo/secur
 npm install @leyyo/http-fetch
 ```
 
+**Behaviour change (2026-12-02, common-1660):** `SECURITY_JWT_JWKS_URL` must be `https://` off
+loopback, in every environment; an `http://` key set elsewhere fails the first verification with
+`leyyo.security.jwt.insecure-jwks-url` (security-t225). A key set fetched in plain text can be
+swapped on the way, and then anyone can sign tokens, so it has no `insecure` exception; only a local
+identity provider on `localhost`, `127.0.0.1` or `::1` may stay `http://`. Fix: give the `https://`
+address of the identity provider's key set.
+
 **Breaking (2026-11-16):** the key set of `SECURITY_JWT_JWKS_URL` is fetched with `HttpClient` of
 `@leyyo/http` (a peer dependency now), never with `fetch` itself (the leyyo `htp.2.2` rule). An
 application that verifies against a key set installs `@leyyo/http` and one provider package and

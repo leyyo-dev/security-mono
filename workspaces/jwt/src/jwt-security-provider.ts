@@ -11,6 +11,7 @@ import {
   ServiceUnavailableError,
   type HandlerContext,
   type ProviderFactory,
+  transportPolicy,
 } from '@leyyo/core';
 import {
   claimTexts,
@@ -176,7 +177,8 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
    * @throws {ServiceUnavailableError} when the key set cannot be fetched or read and no usable
    * copy is kept (a status other than 200, no JSON, no key set, a network error, the time limit).
    * @throws {DeveloperError} `leyyo.security.jwt.no-key` without a key,
-   * `leyyo.security.jwt.invalid-jwks-url` for a malformed key set URL.
+   * `leyyo.security.jwt.invalid-jwks-url` for a malformed key set URL,
+   * `leyyo.security.jwt.insecure-jwks-url` for an `http://` key set URL off loopback.
    * @throws {ConfigValueError} without an issuer (`SECURITY_JWT_ISSUERS`) or an audience
    * (`SECURITY_JWT_AUDIENCES`) outside a local run (`IS_LOCAL`), or for a secret
    * (`SECURITY_JWT_SECRET`) shorter than 32 bytes.
@@ -397,7 +399,9 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
           },
         );
       }
-      keySet = new RemoteKeySet(new URL(settings.jwksUrl), {
+      const url = new URL(settings.jwksUrl);
+      this._checkTransport(url);
+      keySet = new RemoteKeySet(url, {
         timeoutMs: settings.jwksTimeoutMs,
         cacheMaxAgeMs: settings.jwksCacheMaxAgeMs,
         staleMaxAgeMs: settings.jwksStaleMaxAgeMs,
@@ -405,6 +409,37 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
       this._keySets.set(key, keySet);
     }
     return keySet;
+  }
+
+  /**
+   * The key set goes over `https://`, off loopback, in every environment: a set fetched in plain
+   * text can be swapped on the way, and then anyone signs tokens. There is no exception
+   * (`insecure`) for it; a key set on loopback (a local identity provider) may be `http://`. The
+   * connection is reported to the transport policy of `@leyyo/core` (common-1660).
+   * @throws {DeveloperError} `leyyo.security.jwt.insecure-jwks-url`.
+   * @see RFC 7517
+   * @see RFC 9325
+   */
+  private _checkTransport(url: URL): void {
+    const isTls = url.protocol === 'https:';
+    if (!isTls && !transportPolicy.isLoopback(url.href)) {
+      throw new DeveloperError(
+        'leyyo.security.jwt.insecure-jwks-url',
+        `The JWKS URL must be https:// off loopback, not ${url.protocol}//${url.host}`,
+        {
+          jwksUrl: `${url.protocol}//${url.host}${url.pathname}`,
+          hint: 'The key set decides which tokens are genuine; fetched in plain text it can be swapped on the way, and then anyone can sign tokens. It has no insecure exception.',
+          fix: 'Set SECURITY_JWT_JWKS_URL to the https:// address of the key set (https://<identity provider>/.well-known/jwks.json); only a local identity provider on localhost or 127.0.0.1 may use http://.',
+        },
+      );
+    }
+    transportPolicy.check({
+      kind: 'jwks',
+      address: url.href,
+      tls: isTls ? 'verified' : 'none',
+      hasCredentials: false,
+      setting: 'SECURITY_JWT_JWKS_URL',
+    });
   }
 
   private _failure(e: unknown): unknown {

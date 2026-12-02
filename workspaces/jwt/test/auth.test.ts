@@ -232,6 +232,23 @@ describe('JwtSecurityProvider.verify with a key set', () => {
     });
   });
 
+  test('[security-t225] an http:// key set off loopback is refused in every environment, without an exception (common-1660)', async () => {
+    const token = await new jose.SignJWT({ sub: 'u2', iss: ISS, aud: AUD })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1', typ: 'at+jwt' })
+      .setExpirationTime('1h')
+      .sign(privateKey);
+    for (const environment of ['production', 'development']) {
+      config.$testReset();
+      config.load({ sources: [testTool.source({ DEPLOY_ENV: environment })] });
+      jwtAuth = attachJwt();
+      jwtAuth.settings.configure({ ...TRUST, jwksUrl: 'http://idp.example/jwks' });
+      await assert.rejects(
+        jwtAuth.verify(token),
+        testMatch.error({ code: 'leyyo.security.jwt.insecure-jwks-url' }),
+      );
+    }
+  });
+
   test('[security-t144] without an http-client provider the key set is a developer error, not a 503', async () => {
     provider.$testClear('http-client');
     onTestFinished(() => {
