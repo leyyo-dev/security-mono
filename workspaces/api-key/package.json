@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-api-key",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "The API key scheme of the Leyyo security: a key in the Api-Key header, verified by the application",
   "keywords": [
     "leyyo",
@@ -58,12 +58,12 @@
   },
   "peerDependencies": {
     "@leyyo/caller": "^2.0.0",
-    "@leyyo/core": "^2.0.119",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/security": "^2.0.0"
   },
   "devDependencies": {
     "@leyyo/caller": "^2.0.0",
-    "@leyyo/core": "^2.0.119",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/security": "*"
   }
 }

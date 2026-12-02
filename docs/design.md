@@ -147,3 +147,15 @@ too. `ReadCaller` reads the caller of such a call.
   caller, in the place that already reads the caller. A runtime given a `PipelineSettings` of its
   own (tests) adds it there: `settings.use(registry.get(ReadCaller))`.
 - leyyo/core is not changed: its handler compiler keeps dropping the middleware tagged `security`.
+
+## A renewed token (review 12b-38, 2026-12-02)
+
+A WebSocket connection authenticates again with a new token before the old one expires (`auth` of
+`@leyyo/websocket`): the handlers of `@OnAuthenticate` run in the connection's context, where the
+fields of the first token sit. The `jwt` scheme wrote only the claims a token has, so a renewed
+token without `sid`, `act`, `azp` (or a groups claim) kept those of the old one: a session ended by
+the renewal, or an impersonation it dropped, went on. Now every verified token writes all of
+`caller.userId`, `clientId`, `sessionId`, `actorId` and, with `SECURITY_JWT_GROUPS_CLAIM`, `GROUPS`:
+a missing claim clears the field when the context holds one (`caller.set(name, undefined)`), and
+leaves it unset in a fresh call. A refused renewal closes the connection (websocket-mono, same
+finding). Test: security-t219.

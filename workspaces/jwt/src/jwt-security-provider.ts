@@ -1,4 +1,5 @@
 import {
+  asl,
   AUTH_CLAIMS,
   AUTH_TOKEN,
   CALL_REQUEST,
@@ -264,21 +265,26 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
     if (settings.groupsClaim !== '') {
       ctx.set(GROUPS, claimTexts.of(claims[settings.groupsClaim]));
     }
-    const user = this._text(claims.sub);
-    const client = this._text(claims['azp']) ?? this._text(claims['client_id']);
-    const session = this._text(claims['sid']);
-    if (user !== undefined) {
-      caller.set('userId', user);
-    }
-    if (client !== undefined) {
-      caller.set('clientId', client);
-    }
-    if (session !== undefined) {
-      caller.set('sessionId', session);
-    }
-    const actor = this._actorOf(claims['act']);
-    if (actor !== undefined) {
-      caller.set('actorId', actor);
+    // Every field of the token, also the ones it lacks: a renewed token (a second `auth` of a
+    // WebSocket connection, in the context of the first) never keeps a session, an actor or a user
+    // of the token before it (finding 12b-38).
+    const fields = [
+      ['userId', caller.tokens.userId, this._text(claims.sub)],
+      [
+        'clientId',
+        caller.tokens.clientId,
+        this._text(claims['azp']) ?? this._text(claims['client_id']),
+      ],
+      ['sessionId', caller.tokens.sessionId, this._text(claims['sid'])],
+      ['actorId', caller.tokens.actorId, this._actorOf(claims['act'])],
+    ] as const;
+    for (const [name, token, value] of fields) {
+      if (value !== undefined) {
+        caller.set(name, value);
+      } else if (asl.find(token) !== undefined) {
+        // The rule set takes no `undefined`; the value of the token before is cleared.
+        asl.set<unknown>(token, undefined);
+      }
     }
   }
 

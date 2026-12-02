@@ -113,6 +113,11 @@ A call with a verified `Authorization: Bearer <token>` gets:
 | `caller.sessionId` | `sid`                                                      |
 | `caller.actorId`   | `act.sub` (RFC 8693): who acts for the user, personal data |
 
+Every verified token writes all of them: a claim the token lacks clears the field, so a renewed
+token (a second `auth` message of a WebSocket connection, verified in the context of the first)
+never keeps the session, the actor, the user, the client or the groups of the token before it
+(security-t219).
+
 Always on, no setting turns them off: the signature by a key of the key set (by `kid`; `jku`,
 `x5u` and `x5c` are never followed) or the secret, never `alg: none`; `exp` required; `exp`,
 `nbf` and `iat` within the clock tolerance; `typ` one of `SECURITY_JWT_TYPES`; unknown `crit`

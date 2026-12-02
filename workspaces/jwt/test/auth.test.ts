@@ -346,6 +346,50 @@ describe('@Authenticate', () => {
     }
   });
 
+  test('[security-t219] a renewed token replaces the session, actor, user, client and groups of the one before', async () => {
+    jwtAuth.settings.configure({ ...TRUST, secret: SECRET, groupsClaim: 'groups' });
+    const first = await hs256({
+      sub: 'u1',
+      azp: 'web',
+      sid: 's1',
+      act: { sub: 'support-7' },
+      groups: ['admins'],
+    });
+    // The abuse case: the renewed token is of a session without impersonation or groups; nothing of
+    // the first one may stay in the connection's context.
+    const renewed = await hs256({ sub: 'u2' });
+    const seen = await asl.run('ws', async () => {
+      const verify = async (token: string): Promise<HandlerContext> => {
+        const ctx = new HandlerContext({
+          context: 'ws',
+          host: Probe,
+          member: 'probe',
+          raw: undefined,
+        });
+        ctx.setLocal(CALL_REQUEST, { query: {}, headers: { authorization: `Bearer ${token}` } });
+        await registry.get(Authenticate).invoke(ctx, undefined);
+        return ctx;
+      };
+      await verify(first);
+      assert.equal(caller.sessionId, 's1');
+      const ctx = await verify(renewed);
+      return {
+        groups: ctx.find(GROUPS),
+        userId: caller.userId,
+        clientId: caller.clientId,
+        sessionId: caller.sessionId,
+        actorId: caller.actorId,
+      };
+    });
+    testMatch.same(seen, {
+      groups: [],
+      userId: 'u2',
+      clientId: undefined,
+      sessionId: undefined,
+      actorId: undefined,
+    });
+  });
+
   test('[security-t154] a token that expired while the connection is open fails the next message', async () => {
     jwtAuth.settings.configure({ ...TRUST, secret: SECRET, clockToleranceSeconds: 0 });
     const token = await hs256({ sub: 'u1', exp: Math.floor(Date.now() / 1000) - 1 });
