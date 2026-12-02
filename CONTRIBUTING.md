@@ -23,6 +23,9 @@ a CI runs needs it.
   party); a status of 400 or more (an `HttpError` of the client) and a 2xx or 3xx other than 200
   are both `KeySetUnavailableError` with `reason: 'jwks-status'`. The tests attach `FetchProvider`
   of `@leyyo/http-fetch` (a dev dependency).
+- The JWT tests take `@leyyo/queue` (2.0.59 or later, a dev dependency of `@leyyo/security-jwt`)
+  for its memory driver: a queue job's headers are its caller's request, so `@Authenticate` on a
+  worker is tested with real jobs.
 
 ## Code
 

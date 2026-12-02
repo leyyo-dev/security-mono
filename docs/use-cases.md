@@ -59,7 +59,7 @@ Passport strategies expect an HTTP request, so GraphQL and WebSocket need `getRe
 **What Leyyo offers.** The schemes read the credential from `CALL_REQUEST` of `@leyyo/core`, the
 caller's request on any transport: the HTTP or GraphQL request, the upgrade request of a WebSocket
 connection (verified again for every message), the metadata of a gRPC call, the headers of a
-broker message.
+broker message or a queue job.
 
 **What it brings.**
 
@@ -67,7 +67,7 @@ broker message.
 - A token that expires or is revoked while a WebSocket stays open fails from the next message.
 - An own scheme gets the same reach without transport code.
 
-**security-u13**
+**security-u13** security-t153, security-t222, security-t223, security-t224
 
 ## JWT verification that survives an identity provider outage (2026-11-16)
 
