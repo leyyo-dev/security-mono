@@ -97,6 +97,34 @@ const shopManager: AccessCaller = { roles: ['shop-manager'] };
 const hrAdmin: AccessCaller = { roles: ['hr-admin'] };
 
 describe('field rules', () => {
+  test('[security-t233] a handler input is judged by its write alone: create sets, change updates or clears', () => {
+    // A customer who may write nothing protected: a role only the head office has.
+    testMatch.same(
+      fieldAccess.checkInput(Mechanic, { name: 'Can', pay: 1 }, 'create', shopManager),
+      ['pay'],
+    );
+    testMatch.same(
+      fieldAccess.checkInput(Mechanic, { name: 'Can', pay: 1 }, 'create', headOffice),
+      [],
+    );
+    testMatch.same(fieldAccess.checkInput(Mechanic, { pay: 2 }, 'change', shopManager), ['pay']);
+    testMatch.same(fieldAccess.checkInput(Mechanic, { pay: 2 }, 'change', headOffice), []);
+    // Clearing is denied to a shop manager, allowed to the others; a field left out is not written.
+    testMatch.same(fieldAccess.checkInput(Mechanic, { pay: null }, 'change', shopManager), ['pay']);
+    testMatch.same(fieldAccess.checkInput(Mechanic, { pay: null }, 'change', headOffice), []);
+    testMatch.same(fieldAccess.checkInput(Mechanic, { name: 'Can' }, 'change', shopManager), []);
+    // A field given no value on create is not set; one without a rule stays open.
+    testMatch.same(fieldAccess.checkInput(Mechanic, { name: 'Can', pay: null }, 'create', {}), []);
+    // Nested DTOs are judged the same way inside.
+    testMatch.same(
+      fieldAccess.checkInput(Shop, { desk: { name: 'Can', pay: 1 } }, 'change', shopManager),
+      ['desk.pay'],
+    );
+    assert.throws(() => {
+      fieldAccess.authorizeInput(Mechanic, { pay: 2 }, 'change', shopManager);
+    }, FieldAccessDeniedError);
+  });
+
   test('[security-t41] a change is set, update or clear, never two of them', () => {
     assert.equal(fieldAccess.operationOf(undefined, 5), 'set');
     assert.equal(fieldAccess.operationOf(null, 5), 'set');

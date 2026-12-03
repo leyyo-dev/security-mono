@@ -15,6 +15,7 @@ import {
   registry,
   token,
   type AccessCaller,
+  type InputWrite,
   type AnyClass,
   type DecoratorDef,
   type Token,
@@ -138,6 +139,9 @@ const GRANTS_NOT_LOADED = 'leyyo.security.auth.grants-not-loaded';
 const GRANTS_UNKNOWN_WARNED = token<boolean>('leyyo.security.FieldAccess.grantsUnknownWarned');
 
 const isEmpty = (value: unknown): boolean => value === undefined || value === null;
+
+/** The operations of a write. */
+type WriteOperation = Exclude<FieldOperation, 'view'>;
 
 /** How a field holds nested DTOs: one, a list of them, or a record of them by key. */
 interface NestedOf {
@@ -270,7 +274,7 @@ export interface FieldAccessEngine {
    * The operation a change of a field is: `set` (it was empty), `update` (it had another value),
    * `clear` (it becomes empty), or none when the value stays.
    */
-  operationOf(previous: unknown, next: unknown): Exclude<FieldOperation, 'view'> | undefined;
+  operationOf(previous: unknown, next: unknown): WriteOperation | undefined;
   /**
    * The fields of `input` the caller may not write, given the record as it is now (`undefined`
    * when it is created, so every field counts as empty). Fields not in `input` do not change.
@@ -286,6 +290,24 @@ export interface FieldAccessEngine {
     input: object,
     caller?: AccessCaller,
   ): readonly string[];
+  /**
+   * The fields of a handler's input the caller may not write, judged by `write` alone, without
+   * the record (common-1726): on `create` every field given a value is set; on `change` a field
+   * given a value is updated and one given `null` is cleared. Nested DTOs are checked the same way
+   * inside. A field without a rule stays open; the store that writes the record checks the
+   * precise change again with `check`.
+   */
+  checkInput(
+    cls: AnyClass,
+    input: object,
+    write: InputWrite,
+    caller?: AccessCaller,
+  ): readonly string[];
+  /**
+   * Like `checkInput`, but throws when a field may not be written.
+   * @throws {FieldAccessDeniedError} 403 with the names of the denied fields.
+   */
+  authorizeInput(cls: AnyClass, input: object, write: InputWrite, caller?: AccessCaller): void;
   /**
    * Like `check`, but throws when a field may not be written.
    * @throws {FieldAccessDeniedError} 403 with the names of the denied fields.
@@ -386,10 +408,42 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
       cls,
       fieldsOfValue(previous),
       fieldsOfValue(input),
-      { who: this._scopeOf(caller), isPatch: true, path: '', seen: new Set() },
+      {
+        who: this._scopeOf(caller),
+        isPatch: true,
+        path: '',
+        seen: new Set(),
+        opOf: (previous, next) => this.operationOf(previous, next),
+      },
       denied,
     );
     return denied;
+  }
+
+  checkInput(
+    cls: AnyClass,
+    input: object,
+    write: InputWrite,
+    caller?: AccessCaller,
+  ): readonly string[] {
+    const denied: string[] = [];
+    const opOf = (_previous: unknown, next: unknown): WriteOperation | undefined =>
+      write === 'create' ? (isEmpty(next) ? undefined : 'set') : isEmpty(next) ? 'clear' : 'update';
+    this._check(
+      cls,
+      {},
+      fieldsOfValue(input),
+      { who: this._scopeOf(caller), isPatch: true, path: '', seen: new Set(), opOf },
+      denied,
+    );
+    return denied;
+  }
+
+  authorizeInput(cls: AnyClass, input: object, write: InputWrite, caller?: AccessCaller): void {
+    const denied = this.checkInput(cls, input, write, caller);
+    if (denied.length > 0) {
+      throw new FieldAccessDeniedError({ fields: denied });
+    }
   }
 
   /**
@@ -405,6 +459,7 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
       readonly isPatch: boolean;
       readonly path: string;
       readonly seen: Set<object>;
+      readonly opOf: (previous: unknown, next: unknown) => WriteOperation | undefined;
     },
     denied: string[],
   ): void {
@@ -419,7 +474,7 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
       if (!isWritten(field)) {
         continue;
       }
-      const op = this.operationOf(before[field], after[field]);
+      const op = at.opOf(before[field], after[field]);
       if (op !== undefined && !this._allows(cls, fieldRules, op, at.who)) {
         denied.push(`${at.path}${field}`);
       }

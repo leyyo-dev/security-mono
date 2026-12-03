@@ -97,6 +97,23 @@ describe('fieldGuard.authorizeWrite', () => {
   });
 });
 
+describe('fieldGuard.authorizeInput', () => {
+  test('[security-t234] a hand-written handler cannot let a caller change a protected field', () => {
+    asl.run('http', () => {
+      assert.throws(() => {
+        fieldGuard.authorizeInput(Salary, { amount: 2 }, 'change');
+      }, FieldAccessDeniedError);
+      asl.set(ROLES, ['hr']);
+      assert.doesNotThrow(() => {
+        fieldGuard.authorizeInput(Salary, { amount: 2 }, 'change');
+      });
+    });
+    asl.run('cron', () => {
+      fieldGuard.authorizeInput(Salary, { amount: 2 }, 'change');
+    });
+  });
+});
+
 describe('fieldGuard and the tokens of the call', () => {
   test('[security-t206] a deny rule asked through fieldGuard reads every token of the call, not only the grants', () => {
     // A provider whose deny reads the claims (an IAM snapshot would be the same), not PERMISSIONS.

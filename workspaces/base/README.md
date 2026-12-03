@@ -60,6 +60,14 @@ repositories of `@leyyo/entity` call it before they write; it checks only a call
 GraphQL, WebSocket, gRPC, or an authenticated event), so jobs and events of other services write
 as the system.
 
+A hand-written handler is covered too (common-1726): `@leyyo/server` marks the input of a `POST`
+as `create` and of a `PUT` or `PATCH` as `change`, and the handler's input pipeline asks
+`fieldGuard.authorizeInput` before the handler runs. Without the record it judges by the write
+alone: on `create` a field given a value is set; on `change` one given a value is updated and one
+given `null` is cleared. `@CanUpdate({ role: ['admin'] })` on `role` alone now refuses a customer
+who sends `{ "role": "admin" }` in a `PATCH` (403). A field without a rule stays open; a store
+checks the precise change against the record again.
+
 The rules see the whole call, not only the grants: leyyo/core hands the caller's permissions,
 roles and groups, and every other token (`AUTH_CLAIMS`, an IAM snapshot of the provider) is read
 from the active call, so a `denyPermission` that reads the claims decides a `@DenyView` field as it
