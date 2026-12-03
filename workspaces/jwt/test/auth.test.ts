@@ -14,8 +14,10 @@ import {
   envSource,
   GROUPS,
   HandlerContext,
+  PERMISSIONS,
   provider,
   registry,
+  ROLES,
   ServiceUnavailableError,
   UnauthorizedError,
 } from '@leyyo/core';
@@ -68,6 +70,8 @@ async function authenticate(
   ok: boolean;
   claims: Readonly<Record<string, unknown>> | undefined;
   groups: readonly string[] | undefined;
+  permissions: readonly string[] | undefined;
+  roles: readonly string[] | undefined;
   scheme: string | undefined;
   token: string | undefined;
   userId: string | undefined;
@@ -97,6 +101,8 @@ async function authenticate(
       ok,
       claims: ctx.find(AUTH_CLAIMS),
       groups: ctx.find(GROUPS),
+      permissions: ctx.find(PERMISSIONS),
+      roles: ctx.find(ROLES),
       scheme: ctx.find(AUTH_SCHEME),
       token: ctx.find(AUTH_TOKEN),
       userId: caller.userId,
@@ -344,6 +350,24 @@ describe('@Authenticate', () => {
       'sales',
       'hr',
     ]);
+  });
+
+  test('[security-t232] the permissions and roles never come from the token, its groups only when their claim is named', async () => {
+    jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
+    const token = await hs256({
+      sub: 'u1',
+      permissions: ['report:delete'],
+      roles: ['admin'],
+      groups: ['finance'],
+      scope: 'report:delete',
+    });
+    testMatch.like(await authenticate({ headers: { authorization: `Bearer ${token}` } }), {
+      ok: true,
+      userId: 'u1',
+      permissions: undefined,
+      roles: undefined,
+      groups: undefined,
+    });
   });
 
   test('[security-t152] a WebSocket message is authenticated from the upgrade header, never the query', async () => {

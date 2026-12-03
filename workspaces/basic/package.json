@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-basic",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The Basic scheme of the Leyyo security: a user and a password in Authorization: Basic, verified by the application",
   "keywords": [
     "leyyo",

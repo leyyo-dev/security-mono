@@ -1,12 +1,13 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { testMatch } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   asl,
   AUTH_CLAIMS,
   AUTH_SCHEME,
   CALL_REQUEST,
   HandlerContext,
+  logger,
   registry,
   UnauthorizedError,
 } from '@leyyo/core';
@@ -99,6 +100,29 @@ describe('the basic scheme', () => {
       assert.equal(basic.challenge(), 'Basic realm="Velo \\"shop\\"", charset="UTF-8"');
     } finally {
       basicAuth.settings.$testReset();
+    }
+  });
+
+  test('[security-t229] the password is never kept or logged, whether it is right or not', async () => {
+    const lines = logger.$testCapture();
+    try {
+      const right = await authenticate({ authorization: basic('ada:p:ss') });
+      const refused = await testTool.rejectionOf(
+        authenticate({ authorization: basic('ada:wr0ng-secret') }),
+      );
+      assert.ok(refused instanceof CredentialsInvalidError);
+      const kept = JSON.stringify({
+        right,
+        message: refused.message,
+        params: refused.params,
+        stack: refused.stack,
+        lines,
+      });
+      for (const secret of ['p:ss', 'wr0ng-secret', basic('ada:p:ss'), basic('ada:wr0ng-secret')]) {
+        assert.equal(kept.includes(secret), false, secret);
+      }
+    } finally {
+      logger.$testReset();
     }
   });
 });

@@ -1,12 +1,13 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { testMatch } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   asl,
   AUTH_CLAIMS,
   AUTH_SCHEME,
   CALL_REQUEST,
   HandlerContext,
+  logger,
   registry,
   type CallRequest,
   UnauthorizedError,
@@ -94,5 +95,27 @@ describe('the api-key scheme', () => {
       },
       testMatch.error({ code: 'leyyo.security.api-key.no-verifier' }),
     );
+  });
+
+  test('[security-t228] the key is never kept or logged, whether it is known or not', async () => {
+    const lines = logger.$testCapture();
+    try {
+      const known = await authenticate({ headers: { 'api-key': 'k-partner' }, query: {} });
+      const refused = await testTool.rejectionOf(
+        authenticate({ headers: { 'api-key': 'k-secret-other' }, query: {} }),
+      );
+      assert.ok(refused instanceof CredentialsInvalidError);
+      const kept = JSON.stringify({
+        known,
+        message: refused.message,
+        params: refused.params,
+        stack: refused.stack,
+        lines,
+      });
+      assert.equal(kept.includes('k-partner'), false);
+      assert.equal(kept.includes('k-secret-other'), false);
+    } finally {
+      logger.$testReset();
+    }
   });
 });

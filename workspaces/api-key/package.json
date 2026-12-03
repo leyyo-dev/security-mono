@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-api-key",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The API key scheme of the Leyyo security: a key in the Api-Key header, verified by the application",
   "keywords": [
     "leyyo",

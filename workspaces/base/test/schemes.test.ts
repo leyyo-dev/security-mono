@@ -6,6 +6,7 @@ import {
   Container,
   errorHeaders,
   lifecycleExtensions,
+  logger,
   Output,
   provider,
   type AnyClass,
@@ -132,6 +133,35 @@ describe('authentication schemes', () => {
     assert.throws(verifyAtStart, testMatch.error({ code: 'leyyo.security.auth.unknown-scheme' }));
     attachSecurity({}, { schemes: both });
     verifyAtStart();
+  });
+
+  test('[security-t231] the WWW-Authenticate header goes beside the error, never into the body or the logs', async () => {
+    const challenge = 'Bearer realm="challenge-q7"';
+    attachSecurity(
+      {},
+      {
+        schemes: { ...both, jwt: { ...scheme('jwt'), challenge: () => challenge } },
+      },
+    );
+    const lines = logger.$testCapture();
+    try {
+      for (const raw of [{}, { jwt: 'bad' }]) {
+        const result = await run('both', raw);
+        testMatch.like(result, { status: 401 });
+        const error = (result as { error?: { message?: unknown; params?: unknown } }).error;
+        assert.equal(errorHeaders.of(error)?.['WWW-Authenticate'], challenge);
+        const told = JSON.stringify({
+          body: result.body,
+          message: error?.message,
+          params: error?.params,
+          lines,
+        });
+        assert.equal(told.includes('challenge-q7'), false);
+        assert.equal(told.includes('WWW-Authenticate'), false);
+      }
+    } finally {
+      logger.$testReset();
+    }
   });
 });
 

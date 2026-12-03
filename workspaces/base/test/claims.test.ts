@@ -136,4 +136,26 @@ describe('claim tests', () => {
     testMatch.like(await run('truthy', { age: 20 }, TestApi), { status: 403 });
     testMatch.like(await run('promise', { age: 20 }, TestApi), { status: 500 });
   });
+
+  test('[security-t230] a refused claim is named in the error, never with its value', async () => {
+    const ok = { tier: 'gold', address: { country: 'TR' }, env: 'prod' };
+    const refusals = [
+      { result: await run('a', { ...ok, tier: 'bronze-q7' }), value: 'bronze-q7', claim: 'tier' },
+      { result: await run('a', { ...ok, env: 'sandbox' }), value: 'sandbox', claim: 'env' },
+      {
+        result: await run('b', { tier: 'gold', employee_no: 'E1', age: 'seventeen-x' }),
+        value: 'seventeen-x',
+        claim: 'age',
+      },
+    ];
+    for (const { result, value, claim } of refusals) {
+      testMatch.like(result, { status: 403, body: { params: { claim } } });
+      const told = JSON.stringify({
+        body: result.body,
+        message: (result as { error?: { message?: unknown } }).error?.message,
+        params: (result as { error?: { params?: unknown } }).error?.params,
+      });
+      assert.equal(told.includes(value), false, value);
+    }
+  });
 });
