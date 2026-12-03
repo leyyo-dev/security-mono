@@ -82,6 +82,10 @@ export interface PolicyView<R> {
  */
 export interface PolicyEngine extends PolicyView<object> {
   for<R>(recordClass: abstract new (...args: never[]) => R): PolicyView<R>;
+  /**
+   * The policy class of a record class: its own, or the nearest parent record class's.
+   * @throws {DeveloperError} `leyyo.core.policy.missing`.
+   */
   policyOf(recordClass: AnyClass): AnyClass;
   /**
    * Checks at start that every `@Authorize` is on a route that only reads: an HTTP `GET`, or a
