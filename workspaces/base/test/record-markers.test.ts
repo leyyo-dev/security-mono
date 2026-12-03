@@ -4,25 +4,33 @@ import { testMatch } from '@leyyo/core/testing';
 import { Boundary, Classification, Contains, Owner, Parent, recordMarking } from '@leyyo/security';
 
 class Task {
-  @Owner() ownerId?: string;
-  @Parent() projectId?: string;
+  @Owner()
+  ownerId?: string;
+  @Parent()
+  projectId?: string;
 }
 
 @Contains(Task)
 @Contains(() => Comment)
 class Project {
-  @Owner() ownerId?: string;
-  @Classification() tag?: string;
-  @Boundary('location') locationId?: string;
-  @Boundary('customer') customerId?: string;
+  @Owner()
+  ownerId?: string;
+  @Classification()
+  tag?: string;
+  @Boundary('location')
+  locationId?: string;
+  @Boundary('customer')
+  customerId?: string;
 }
 
 class Comment {
-  @Parent() parentId?: string;
+  @Parent()
+  parentId?: string;
 }
 
 class SubProject extends Project {
-  @Parent() parentId?: string;
+  @Parent()
+  parentId?: string;
 }
 
 describe('record markers', () => {
@@ -54,16 +62,20 @@ describe('record markers', () => {
 
   test('[security-t99] a marker on two fields, an empty model or a missing class is a developer error', () => {
     class TwoOwners {
-      @Owner() a?: string;
-      @Owner() b?: string;
+      @Owner()
+      a?: string;
+      @Owner()
+      b?: string;
     }
     assert.throws(
       () => recordMarking.of(TwoOwners),
       testMatch.error({ code: 'leyyo.security.record.marker-twice' }),
     );
     class TwoLocations {
-      @Boundary('location') a?: string;
-      @Boundary('location') b?: string;
+      @Boundary('location')
+      a?: string;
+      @Boundary('location')
+      b?: string;
     }
     assert.throws(
       () => recordMarking.of(TwoLocations),

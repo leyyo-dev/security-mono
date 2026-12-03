@@ -25,12 +25,15 @@ const hadHooks = permissionCheck.hasHook || fieldGuard.hasHook;
 attachSecurity();
 
 class Salary {
-  @Field('leyyo.core.Integer') @CanUpdate({ role: ['hr'] }) amount!: number;
+  @Field('leyyo.core.Integer')
+  @CanUpdate({ role: ['hr'] })
+  amount!: number;
 }
 
 /** A payslip whose bonus is denied to callers the IAM snapshot marks as restricted. */
 class Payslip {
-  @Field('string') name!: string;
+  @Field('string')
+  name!: string;
   @Field('leyyo.core.Integer')
   @DenyView({ permission: ['payslip.bonus'] })
   @DenyUpdate({ permission: ['payslip.bonus'] })

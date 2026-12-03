@@ -7,11 +7,15 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.security.RecordAccessConfig', { prefix: 'SECURITY_RECORD' })
 export class RecordAccessConfig {
   /** `SECURITY_RECORD_ALLOW_TOKENS`: the tokens that may act on the record; empty is open. */
-  @Field('string') allowTokens = '_auth.allowTokens';
+  @Field('string')
+  allowTokens = '_auth.allowTokens';
   /** `SECURITY_RECORD_DENY_TOKENS`: the tokens that may never act on it (the owner may). */
-  @Field('string') denyTokens = '_auth.denyTokens';
+  @Field('string')
+  denyTokens = '_auth.denyTokens';
   /** `SECURITY_RECORD_INHERIT_LINEAGE`: the parents whose allow the record inherits. */
-  @Field('string') inheritLineage = '_auth.inheritLineage';
+  @Field('string')
+  inheritLineage = '_auth.inheritLineage';
   /** `SECURITY_RECORD_LINEAGE`: every parent above it, whose deny it always inherits. */
-  @Field('string') lineage = '_auth.lineage';
+  @Field('string')
+  lineage = '_auth.lineage';
 }

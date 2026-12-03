@@ -7,9 +7,15 @@ import { attachSecurity } from './support.ts';
 
 @Resource('payslip')
 class Payslip {
-  @Field('string') name!: string;
-  @Field('number') @Facet('salary') salary!: number;
-  @Field('string') @Facet('iban') @DenyView({ group: ['contractors'] }) iban!: string;
+  @Field('string')
+  name!: string;
+  @Field('number')
+  @Facet('salary')
+  salary!: number;
+  @Field('string')
+  @Facet('iban')
+  @DenyView({ group: ['contractors'] })
+  iban!: string;
 }
 
 afterEach(() => {

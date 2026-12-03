@@ -35,8 +35,11 @@ import {
 } from '@leyyo/security';
 
 class Employee {
-  @Key() @Field('leyyo.core.Integer') id!: number;
-  @Field('string') name!: string;
+  @Key()
+  @Field('leyyo.core.Integer')
+  id!: number;
+  @Field('string')
+  name!: string;
 
   @Field('number | undefined')
   @CanView({ permission: ['salary.read'], group: ['hr'] })
@@ -54,8 +57,10 @@ class Employee {
 }
 
 class Team {
-  @Field('string') name!: string;
-  @Field(Employee) lead!: Employee;
+  @Field('string')
+  name!: string;
+  @Field(Employee)
+  lead!: Employee;
 }
 
 const employee = (values: Partial<Employee>): Employee => Object.assign(new Employee(), values);
@@ -63,7 +68,8 @@ const employee = (values: Partial<Employee>): Employee => Object.assign(new Empl
 /** A mechanic of a Velo shop; the pay is set by the head office only. */
 @Fqn('com.velo.shop.Mechanic')
 class Mechanic {
-  @Field('string') name!: string;
+  @Field('string')
+  name!: string;
 
   @Field('number')
   @CanSet({ role: ['head-office'] })
@@ -75,10 +81,14 @@ class Mechanic {
 /** A Velo shop with its mechanics: one at the desk, a team, and one per city of its region. */
 @Fqn('com.velo.shop.Shop')
 class Shop {
-  @Field('string') name!: string;
-  @Field('com.velo.shop.Mechanic | undefined') desk?: Mechanic | undefined;
-  @Field('com.velo.shop.Mechanic[]') team: Mechanic[] = [];
-  @Field('Record<string, com.velo.shop.Mechanic>') byCity: Record<string, Mechanic> = {};
+  @Field('string')
+  name!: string;
+  @Field('com.velo.shop.Mechanic | undefined')
+  desk?: Mechanic | undefined;
+  @Field('com.velo.shop.Mechanic[]')
+  team: Mechanic[] = [];
+  @Field('Record<string, com.velo.shop.Mechanic>')
+  byCity: Record<string, Mechanic> = {};
 }
 
 const headOffice: AccessCaller = { roles: ['head-office'] };
@@ -179,7 +189,9 @@ describe('field rules', () => {
   test('[security-t46] a key takes no field rules, and a rule needs a value', () => {
     const keyed = () => {
       class Keyed {
-        @Key() @CanView({ role: ['admin'] }) id!: number;
+        @Key()
+        @CanView({ role: ['admin'] })
+        id!: number;
       }
       return registry.decoratorsOf(Keyed);
     };

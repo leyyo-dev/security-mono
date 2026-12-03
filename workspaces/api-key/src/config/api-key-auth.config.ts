@@ -7,11 +7,13 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.security.ApiKeyAuthConfig', { prefix: 'SECURITY_API_KEY', switchable: true })
 export class ApiKeyAuthConfig {
   /** The header read. */
-  @Field('leyyo.core.PlainText') header = 'Api-Key';
+  @Field('leyyo.core.PlainText')
+  header = 'Api-Key';
   /**
    * Also takes the key from the query parameter `apiKey`, for clients that cannot send headers.
    * Off by default: keys in URLs end up in access logs and browser histories; a warning is logged
    * at install when it is on.
    */
-  @Field('boolean') query = false;
+  @Field('boolean')
+  query = false;
 }

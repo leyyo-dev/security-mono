@@ -97,7 +97,9 @@ class PingApi {
 }
 
 class Report {
-  @Field('string') @CanView({ role: ['analyst'] }) body!: string;
+  @Field('string')
+  @CanView({ role: ['analyst'] })
+  body!: string;
 }
 
 /** Runs the start check of an extension of this package by its name. */
@@ -331,8 +333,11 @@ describe('deny rules without their grants', () => {
       error: { code: 'leyyo.security.auth.grants-not-loaded', params: { rule: 'DenyRole' } },
     });
     class Account {
-      @Field('string') name!: string;
-      @Field('string') @DenyView({ role: ['banned'] }) note!: string;
+      @Field('string')
+      name!: string;
+      @Field('string')
+      @DenyView({ role: ['banned'] })
+      note!: string;
     }
     asl.run('http', () => {
       // Anonymous: no caller, no grants to deny by.
@@ -368,7 +373,9 @@ describe('deny rules without their grants', () => {
       error: { code: 'leyyo.security.auth.grants-not-loaded' },
     });
     class Badge {
-      @Field('string') @DenyView({ role: ['banned'] }) code!: string;
+      @Field('string')
+      @DenyView({ role: ['banned'] })
+      code!: string;
     }
     asl.run('http', () => {
       asl.set(AUTH_SCHEME, 'test');

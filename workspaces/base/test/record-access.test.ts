@@ -25,11 +25,16 @@ const authenticate = (ctx: HandlerContext): boolean => {
 attachSecurity({ authenticate });
 
 class Voucher {
-  @Owner() createdBy!: string;
-  @Parent() folder!: string;
-  @Classification() tag!: string;
-  @Boundary('location') locationId!: string;
-  @Boundary('customer') customerId!: string;
+  @Owner()
+  createdBy!: string;
+  @Parent()
+  folder!: string;
+  @Classification()
+  tag!: string;
+  @Boundary('location')
+  locationId!: string;
+  @Boundary('customer')
+  customerId!: string;
 }
 
 class Plain {

@@ -4,9 +4,11 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.security.SecurityConfig', { prefix: 'SECURITY' })
 export class SecurityConfig {
   /** `SECURITY_RESOURCE_ID`: the audience of this service, for `@AllowOwnAudience`. */
-  @Field('string') resourceId = '';
+  @Field('string')
+  resourceId = '';
   /** `SECURITY_ACR_LEVELS`: the `acr` values from the weakest to the strongest. */
-  @Field('List<leyyo.core.PlainText>') acrLevels: string[] = ['low', 'medium', 'high'];
+  @Field('List<leyyo.core.PlainText>')
+  acrLevels: string[] = ['low', 'medium', 'high'];
   /**
    * `SECURITY_IS_SUBLESS_MACHINE`: whether a token without `sub` is a machine's (a client with no
    * user); off by default, so a user's token of an identity provider that leaves `sub` out never
@@ -14,5 +16,6 @@ export class SecurityConfig {
    * tokens of its clients without `sub`; a token whose `sub` equals its client (`azp`, else
    * `client_id`) is a machine's either way.
    */
-  @Field('boolean') isSublessMachine = false;
+  @Field('boolean')
+  isSublessMachine = false;
 }

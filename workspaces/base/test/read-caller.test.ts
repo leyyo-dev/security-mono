@@ -66,8 +66,11 @@ function attach(answers: SecurityAnswers = {}): void {
 
 /** A bike repair of a Velo shop; the mechanic's note is for the staff only. */
 class Repair {
-  @Field('string') id!: string;
-  @Field('string | undefined') @CanView({ role: ['staff'] }) note?: string;
+  @Field('string')
+  id!: string;
+  @Field('string | undefined')
+  @CanView({ role: ['staff'] })
+  note?: string;
 }
 
 const repair = (): Repair => Object.assign(new Repair(), { id: 'r-1', note: 'chain worn' });
@@ -126,10 +129,17 @@ function attachWithoutGrants(answers: SecurityAnswers = {}): void {
 
 /** A ride of a bike-share app; the rider's rating and the fleet note are not for blocked riders. */
 class Ride {
-  @Field('string') id!: string;
-  @Field('number | undefined') @DenyView({ role: ['blocked'] }) rating?: number;
-  @Field('string | undefined') @DenyView({ group: ['suspended'] }) fleetNote?: string;
-  @Field('string | undefined') @DenyUpdate({ role: ['blocked'] }) comment?: string;
+  @Field('string')
+  id!: string;
+  @Field('number | undefined')
+  @DenyView({ role: ['blocked'] })
+  rating?: number;
+  @Field('string | undefined')
+  @DenyView({ group: ['suspended'] })
+  fleetNote?: string;
+  @Field('string | undefined')
+  @DenyUpdate({ role: ['blocked'] })
+  comment?: string;
 }
 
 const ride = (): Ride =>
