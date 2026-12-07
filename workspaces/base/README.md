@@ -64,9 +64,12 @@ A hand-written handler is covered too (common-1726): `@leyyo/server` marks the i
 as `create` and of a `PUT` or `PATCH` as `change`, and the handler's input pipeline asks
 `fieldGuard.authorizeInput` before the handler runs. Without the record it judges by the write
 alone: on `create` a field given a value is set; on `change` one given a value is updated and one
-given `null` is cleared. `@CanUpdate({ role: ['admin'] })` on `role` alone now refuses a customer
-who sends `{ "role": "admin" }` in a `PATCH` (403). A field without a rule stays open; a store
-checks the precise change against the record again.
+given `null` is cleared. The type of the field decides whether it can be cleared: a `null` reaches
+the check only when the type takes it (`role?: Role | null`). On a type without it
+(`role?: Role`) the input pipeline of leyyo/core reads the `null` as left out and drops it, so
+nothing changes and no rule is asked, also under `@DenyClear`. `@CanUpdate({ role: ['admin'] })`
+on `role` alone now refuses a customer who sends `{ "role": "admin" }` in a `PATCH` (403). A field
+without a rule stays open; a store checks the precise change against the record again.
 
 The rules see the whole call, not only the grants: leyyo/core hands the caller's permissions,
 roles and groups, and every other token (`AUTH_CLAIMS`, an IAM snapshot of the provider) is read

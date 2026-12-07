@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security",
-  "version": "2.0.33",
+  "version": "2.0.34",
   "description": "The security of a Leyyo service: the security decorators, record policies and field rules",
   "keywords": [
     "leyyo",

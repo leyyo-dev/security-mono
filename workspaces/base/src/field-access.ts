@@ -293,8 +293,9 @@ export interface FieldAccessEngine {
   /**
    * The fields of a handler's input the caller may not write, judged by `write` alone, without
    * the record (common-1726): on `create` every field given a value is set; on `change` a field
-   * given a value is updated and one given `null` is cleared. Nested DTOs are checked the same way
-   * inside. A field without a rule stays open; the store that writes the record checks the
+   * given a value is updated and one given `null` is cleared (a `null` on a field whose type has no
+   * `| null` is dropped as left out by the input pipeline before). Nested DTOs are checked the same
+   * way inside. A field without a rule stays open; the store that writes the record checks the
    * precise change again with `check`.
    */
   checkInput(
