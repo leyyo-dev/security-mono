@@ -7,6 +7,7 @@ import {
   UnauthorizedError,
   lifecycleExtensions,
   pipeline,
+  propagation,
   registry,
   type AnyClass,
   type HandlerContext,
@@ -14,6 +15,7 @@ import {
 import { MultipleCredentialsError } from './errors/multiple-credentials.error.ts';
 import { CarriedSecurityProvider } from './carried-security.ts';
 import { securityArea } from './security-area.ts';
+import { isMachineCall } from './token-checks.ts';
 import type { SecurityProvider } from './security-provider.ts';
 
 /** One way a caller proves who it is: a JWT, a user and a password, an API key, ... */
@@ -45,7 +47,8 @@ export interface AuthSchemes {
   /**
    * Authenticates the call with the first scheme whose credential it carries: `UnauthorizedError`
    * (401) when it carries none, the scheme's error when the credential is invalid; an invalid
-   * credential never falls through to the next scheme. Every 401 carries `WWW-Authenticate` with
+   * credential never falls through to the next scheme. A machine token (`isMachine` of the
+   * provider) takes the `baggage` of the call (`propagation.trustCaller` of `@leyyo/core`). Every 401 carries `WWW-Authenticate` with
    * the challenges of the schemes tried (`errorHeaders`). No names: the provider's `defaultSchemes`.
    * @throws {UnauthorizedError} when the call carries no credential of the schemes.
    * @throws {MultipleCredentialsError} when it carries credentials of several schemes.
@@ -103,6 +106,11 @@ class AuthSchemesImpl implements AuthSchemes {
         : e;
     }
     ctx.set(AUTH_SCHEME, name);
+    if (isMachineCall(ctx)) {
+      // A service's token (the one @RequireM2m accepts): the baggage of its call is taken, whatever
+      // the network; a user's token or none leaves it out (common-1777).
+      propagation.trustCaller();
+    }
     return true;
   }
 

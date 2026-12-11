@@ -297,6 +297,13 @@ a route for services only: a user's token is refused, whatever it is granted; it
 the permission rules (add `@AllowM2m()` for that) and conflicts with `@DenyM2m`, `@RequireAcr`,
 `@RequireAmr` and `@MaxAuthAge`.
 
+A machine token also decides whose W3C `baggage` the call takes: when `@Authenticate` (or
+`ReadCaller` on a public route) verifies one, the context fields the calling service propagated
+are read into the call (`propagation.trustCaller` of `@leyyo/core`) and its errors list the
+services it went through. A user's token, or none, leaves the baggage out, whatever the network;
+only a transport told to trust its network (`SERVER_IS_BAGGAGE_TRUSTED`,
+`PROPAGATION_TRUSTED_KINDS`) takes it without a token.
+
 ## Gates
 
 A gate is a named condition of the call (work hours, a recent MFA, a second approver), never free

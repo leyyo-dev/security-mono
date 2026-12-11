@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.35 (2026-12-11)
+
+security: trust baggage from machine-token calls
+
 ## 2.0.34 (2026-12-07)
 
 Docs: a null on a field whose type has no null reads as left out in the input check
