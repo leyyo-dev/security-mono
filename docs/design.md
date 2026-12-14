@@ -162,3 +162,10 @@ the renewal, or an impersonation it dropped, went on. Now every verified token w
 a missing claim clears the field when the context holds one (`caller.set(name, undefined)`), and
 leaves it unset in a fresh call. A refused renewal closes the connection (websocket-mono, same
 finding). Test: security-t219.
+
+## The params of `KeySetUnavailableError` (security-202, 2026-12-14)
+
+`jwksUrl`, `kid` and `status` stay public params. Every transport answers a 5xx whose class is not
+`isShown` hidden (`toErrorResult` of leyyo/core: the hidden name and message, no params), so they
+reach no client; moved to `$sensitive` they would leave the log too, where the operator needs the
+address of the key set that failed. Decided by the user on Claude's recommendation.
