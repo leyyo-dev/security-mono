@@ -180,8 +180,9 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
    * `leyyo.security.jwt.invalid-jwks-url` for a malformed key set URL,
    * `leyyo.security.jwt.insecure-jwks-url` for an `http://` key set URL off loopback.
    * @throws {ConfigValueError} without an issuer (`SECURITY_JWT_ISSUERS`) or an audience
-   * (`SECURITY_JWT_AUDIENCES`) outside a local run (`IS_LOCAL`), or for a secret
-   * (`SECURITY_JWT_SECRET`) shorter than 32 bytes.
+   * (`SECURITY_JWT_AUDIENCES`) outside a local run (`IS_LOCAL`), for a secret
+   * (`SECURITY_JWT_SECRET`) shorter than 32 bytes, or for algorithms (`SECURITY_JWT_ALGORITHMS`)
+   * that do not fit the key: an HMAC with a key set, an asymmetric one with a secret.
    * @see RFC 7519 7.2
    * @see RFC 7515
    * @see RFC 7517
@@ -347,7 +348,8 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
   /**
    * Outside a local run (`IS_LOCAL`) a token must name an accepted issuer and audience, or a token
    * of any issuer, or one made for another service, would be taken; a shared secret is at least
-   * 32 bytes, so it cannot be guessed.
+   * 32 bytes, so it cannot be guessed; the accepted algorithms fit the key: asymmetric ones for a
+   * key set, HMACs for a secret.
    */
   private _checkTrust(settings: Readonly<JwtAuthConfig>): void {
     const isLocal = config.isLoaded && config.get(CommonConfig).isLocal;
@@ -373,6 +375,21 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
         problem: `is shorter than ${String(MIN_SECRET_BYTES)} bytes`,
         hint: 'A short HS256 secret can be guessed offline from one token, and then anyone can sign tokens.',
         fix: 'Set SECURITY_JWT_SECRET to a random value of at least 32 bytes (openssl rand -base64 48).',
+      });
+    }
+    // A key set holds public keys, a secret signs HMACs: an algorithm of the other kind never
+    // verifies, and jose meets it with a TypeError the token cannot help (a 503 before).
+    const isKeySet = settings.jwksUrl !== '';
+    const fitting = isKeySet ? KEY_SET_ALGORITHMS : SECRET_ALGORITHMS;
+    const misfits = settings.algorithms.filter((a) => !fitting.includes(a));
+    if (misfits.length > 0) {
+      throw new ConfigValueError({
+        key: 'SECURITY_JWT_ALGORITHMS',
+        problem: `holds ${misfits.join(', ')}, which ${isKeySet ? 'the key set (SECURITY_JWT_JWKS_URL)' : 'the secret (SECURITY_JWT_SECRET)'} cannot verify`,
+        hint: isKeySet
+          ? 'A key set holds public keys, which verify only asymmetric signatures; an HMAC with a public key taken for its secret is the classic algorithm confusion.'
+          : 'A secret verifies only HMAC signatures (HS256, HS384, HS512); a token of another algorithm could never be accepted.',
+        fix: `Keep only ${fitting.join(', ')} in SECURITY_JWT_ALGORITHMS, or leave it empty for exactly those.`,
       });
     }
   }
@@ -451,14 +468,13 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
     if (e instanceof errors.JWTExpired) {
       return TokenExpiredError.from(e);
     }
-    if (
-      e instanceof errors.JWKSTimeout ||
-      e instanceof errors.JWKSInvalid ||
-      !(e instanceof errors.JOSEError)
-    ) {
+    if (e instanceof errors.JWKSTimeout || e instanceof errors.JWKSInvalid) {
       // The key set could not be fetched or read: the identity provider is not reachable.
       return ServiceUnavailableError.from(e);
     }
+    // Any other failure of jwtVerify is about the token (a TypeError of jose for a key that does
+    // not fit its algorithm, too): 401, never a 503 that clients retry and alerts count. The
+    // failures of fetching the key set come as KeySetUnavailableError, above.
     return TokenInvalidError.from(e);
   }
 

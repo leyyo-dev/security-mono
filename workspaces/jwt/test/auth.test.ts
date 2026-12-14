@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
@@ -651,6 +652,21 @@ describe('the key set kept and refreshed', () => {
     await assert.rejects(jwtAuth.verify(pss), TokenInvalidError);
     assert.equal((await jwtAuth.verify(await token())).sub, 'u3');
   });
+
+  test('[security-t237] a key of the set that cannot verify the token (a short RSA key) is a TokenInvalidError, not a 503', async () => {
+    // jose makes and signs only with 2048 bits or more: the set serves a short key under the kid of
+    // a token signed with a good one, and jose meets it with a TypeError at the verify.
+    const { privateKey } = await jose.generateKeyPair('RS256');
+    const short = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey;
+    more = [{ ...(short.export({ format: 'jwk' }) as jose.JWK), kid: 'weak', alg: 'RS256' }];
+    const weak = await new jose.SignJWT({ sub: 'u7', iss: ISS, aud: AUD })
+      .setProtectedHeader({ alg: 'RS256', kid: 'weak', typ: 'at+jwt' })
+      .setExpirationTime('1h')
+      .sign(privateKey);
+    jwtAuth.settings.configure({ ...TRUST, jwksUrl: `${server().url}/weak` });
+    await assert.rejects(jwtAuth.verify(weak), TokenInvalidError);
+    assert.equal((await jwtAuth.verify(await token())).sub, 'u3');
+  });
 });
 
 describe('required trust settings', () => {
@@ -690,6 +706,28 @@ describe('required trust settings', () => {
       return true;
     });
   });
+  test('[security-t238] algorithms that do not fit the key are a ConfigValueError: no HMAC for a key set, only HMACs for a secret', async () => {
+    const refused = async (given: string, misfit: string): Promise<void> => {
+      await assert.rejects(jwtAuth.verify(given), (e: unknown) => {
+        assert.ok(e instanceof ConfigValueError);
+        assert.equal(e.params['key'], 'SECURITY_JWT_ALGORITHMS');
+        assert.match(String(e.params['problem']), new RegExp(misfit));
+        return true;
+      });
+    };
+    const signed = await hs256({ sub: 'u1' });
+    jwtAuth.settings.configure({ ...TRUST, secret: SECRET, algorithms: ['RS256', 'HS256'] });
+    await refused(signed, 'RS256');
+    jwtAuth.settings.configure({ algorithms: ['HS256', 'HS512'] });
+    assert.equal((await jwtAuth.verify(signed)).sub, 'u1');
+    jwtAuth.settings.configure({
+      secret: '',
+      jwksUrl: 'https://id.leyyo.dev/.well-known/jwks.json',
+      algorithms: ['RS256', 'HS256'],
+    });
+    await refused(signed, 'HS256');
+  });
+
   test('[security-t180] the jwt scheme asks with Bearer', () => {
     assert.equal(jwtAuth.schemes()['jwt']?.challenge?.(), 'Bearer');
   });

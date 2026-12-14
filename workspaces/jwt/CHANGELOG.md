@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-14)
+
+Refuse JWT algorithms that do not fit the key; a token the key cannot verify is a 401, not a 503 (security-200)
+
 ## 2.0.21 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)

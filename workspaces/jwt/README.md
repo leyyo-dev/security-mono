@@ -171,7 +171,10 @@ Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for H
 (`leyyo.security.jwt.no-key`). `SECURITY_JWT_ISSUERS` and `SECURITY_JWT_AUDIENCES` are required:
 empty, any issuer and any audience would be accepted (a token made for another service, or by
 another issuer), so outside a local run (`IS_LOCAL=true`) the first verification is a
-`ConfigValueError` naming the key; so is a `SECURITY_JWT_SECRET` shorter than 32 bytes. They are
+`ConfigValueError` naming the key; so is a `SECURITY_JWT_SECRET` shorter than 32 bytes, and a
+`SECURITY_JWT_ALGORITHMS` that does not fit the key: an HMAC (`HS*`) with a key set, an asymmetric
+algorithm with a secret (security-t238). A token the key cannot verify for any other reason (a key
+of the set shorter than jose takes) is a `TokenInvalidError`, 401, never a 503 (security-t237). They are
 checked when a token is verified, since settings in code (`.jwt({ ... })`) may come
 after the config is loaded.
 
