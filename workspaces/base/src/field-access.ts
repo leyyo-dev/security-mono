@@ -206,10 +206,17 @@ const fieldsOfValue = (value: unknown): Readonly<Record<string, unknown>> =>
     ? (value as Readonly<Record<string, unknown>>)
     : {};
 
-/** The entries of a list or a record of nested values, by index or by key. */
+/** The entries of a list (an array or a Set) or a record of nested values, by index or by key. */
 function entriesOf(value: unknown, holds: 'list' | 'record'): ReadonlyMap<string, unknown> {
   if (holds === 'list') {
-    return new Map(Array.isArray(value) ? value.map((v, index) => [String(index), v]) : []);
+    // A Set<Dto> is a list too: its elements by their order, like an array's, so their field rules
+    // are checked whether the value came as an array or already as a Set.
+    const items: readonly unknown[] = Array.isArray(value)
+      ? value
+      : value instanceof Set
+        ? [...(value as Set<unknown>)]
+        : [];
+    return new Map(items.map((v, index) => [String(index), v]));
   }
   if (value instanceof Map) {
     return new Map([...value].map(([key, v]) => [String(key), v]));
@@ -236,6 +243,13 @@ function isSame(a: unknown, b: unknown, path: readonly object[] = []): boolean {
     return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
   }
   const inner = [...path, a];
+  // A Set or a Map has no own keys, so as plain objects any two would look the same: compared by
+  // their elements (entries) in order instead.
+  for (const Kind of [Set, Map] as const) {
+    if (a instanceof Kind || b instanceof Kind) {
+      return a instanceof Kind && b instanceof Kind && isSame([...a], [...b], inner);
+    }
+  }
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
       Array.isArray(a) &&

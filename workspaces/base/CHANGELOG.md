@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.38 (2026-12-14)
+
+Check the field rules of Set and Map elements; a changed Set or Map is never taken as the same (security-205)
+
 ## 2.0.37 (2026-12-14)
 
 Look records, gates and boundaries up by own keys only (security-203, security-204)

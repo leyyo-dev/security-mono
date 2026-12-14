@@ -89,6 +89,10 @@ class Shop {
   team: Mechanic[] = [];
   @Field('Record<string, com.velo.shop.Mechanic>')
   byCity: Record<string, Mechanic> = {};
+  @Field('Set<com.velo.shop.Mechanic>')
+  crew = new Set<Mechanic>();
+  @Field('Map<string, com.velo.shop.Mechanic>')
+  byRegion = new Map<string, Mechanic>();
 }
 
 const headOffice: AccessCaller = { roles: ['head-office'] };
@@ -370,6 +374,46 @@ describe('field rules', () => {
         Shop,
         shop,
         { byCity: { izmir: { name: 'Deniz', pay: 40_000 }, bursa: { name: 'Efe' } } },
+        shopManager,
+      ),
+      [],
+    );
+  });
+
+  test('[security-t242] a Set or a Map of DTOs is checked like a list or a record, never taken as unchanged', () => {
+    const ayse = { name: 'Ayşe', pay: 42_000 };
+    const shop = {
+      name: 'Kadıköy',
+      crew: new Set([ayse]),
+      byRegion: new Map([['ege', ayse]]),
+    };
+    testMatch.same(
+      fieldAccess.check(
+        Shop,
+        shop,
+        { crew: new Set([ayse, { name: 'Ece', pay: 2 }]) },
+        shopManager,
+      ),
+      ['crew.1.pay'],
+    );
+    testMatch.same(
+      fieldAccess.check(Shop, shop, { crew: new Set([{ name: 'Ayşe', pay: 1 }]) }, shopManager),
+      ['crew.0.pay'],
+    );
+    testMatch.same(
+      fieldAccess.check(
+        Shop,
+        shop,
+        { byRegion: new Map([['ege', { name: 'Ayşe', pay: 1 }]]) },
+        shopManager,
+      ),
+      ['byRegion.ege.pay'],
+    );
+    testMatch.same(
+      fieldAccess.check(
+        Shop,
+        shop,
+        { crew: new Set([ayse]), byRegion: new Map([['ege', ayse]]) },
         shopManager,
       ),
       [],
