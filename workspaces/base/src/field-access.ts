@@ -636,9 +636,17 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
       [ROLES, caller.roles],
       [GROUPS, caller.groups],
     ]);
+    // The call's own caller (leyyo/core passes its three lists as they are) reads the rest of the
+    // call too: the claims, the scheme, an IAM snapshot. A caller given for another viewer is
+    // judged by its own grants only, never by the person of the running call.
+    const isOwn = [...grants].every(([token, value]) => Object.is(call.find(token), value));
     return {
       find: <T>(token: Token<T>) =>
-        grants.has(token) ? (grants.get(token) as T | undefined) : call.find(token),
+        grants.has(token)
+          ? (grants.get(token) as T | undefined)
+          : isOwn
+            ? call.find(token)
+            : undefined,
     };
   }
 }

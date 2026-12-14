@@ -141,4 +141,27 @@ describe('fieldGuard and the tokens of the call', () => {
     // Outside a call a caller given alone sees no tokens but its grants.
     assert.equal(fieldAccess.viewerOf(Payslip, { permissions: [] })('bonus'), true);
   });
+
+  test('[security-t243] a caller given for another viewer is judged by its own grants, never by the claims of the running call', () => {
+    attachSecurity({
+      denyPermission: (action, _resource, scope) =>
+        action === 'payslip.bonus' && scope.find(AUTH_CLAIMS)?.['restricted'] === true,
+    });
+    asl.run('http', () => {
+      const own = { permissions: [] as string[], roles: [] as string[], groups: [] as string[] };
+      asl.set(AUTH_SCHEME, 'jwt');
+      asl.set(AUTH_CLAIMS, { sub: 'u1', restricted: true });
+      asl.set(PERMISSIONS, own.permissions);
+      asl.set(ROLES, own.roles);
+      asl.set(GROUPS, own.groups);
+      // The call's own lists: the claims of the call count.
+      assert.equal(fieldAccess.viewerOf(Payslip, own)('bonus'), false);
+      // Another viewer (a mail to a colleague, an export for an auditor): only its own grants.
+      const other = { permissions: [], roles: [], groups: [] };
+      assert.equal(fieldAccess.viewerOf(Payslip, other)('bonus'), true);
+      assert.doesNotThrow(() => {
+        fieldAccess.authorize(Payslip, { name: 'p', bonus: 1 }, { bonus: 2 }, other);
+      });
+    });
+  });
 });

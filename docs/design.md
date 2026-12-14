@@ -46,6 +46,9 @@ chooses from), `gates()` (gates of the provider next to the `@GateHandler` metho
 - The field rules read the call (2026-11-27, security-198): leyyo/core always passes the caller's
   three lists to `fieldGuard`, and `fieldAccess` answers every other token from the active call,
   so a provider reading the claims or an IAM snapshot decides a field as it decides an endpoint.
+  Only the call's own caller reads the call (security-220, 2026-12-14): a caller given for another
+  viewer (an export, a mail to a colleague) is judged by its own three lists alone; core passes the
+  call's lists as they are, so `fieldAccess` tells them apart by identity.
 - The defaults are the comparisons of names Leyyo always had (`PERMISSIONS`, `ROLES`, `GROUPS`).
   The engines (`permissionEvaluation`, `fieldAccess`, `tokenChecks`) use them also without a
   provider, so the field rules work in a service that attached none.

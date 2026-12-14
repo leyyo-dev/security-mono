@@ -3,6 +3,8 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import {
   asl,
+  AUTH_SCHEME,
+  provider,
   compileHandler,
   Container,
   Output,
@@ -82,6 +84,17 @@ describe('permission evaluation', () => {
       assert.equal(permissionEvaluation.allows('rollback', 'voucher', asl), false);
       // `denyPermission` asks `hasPermission` by default.
       assert.equal(permissionEvaluation.denies('confirm', 'voucher', asl), true);
+    });
+  });
+
+  test('[security-t244] without a provider a deny asks denyPermission, which fails closed on grants never loaded', () => {
+    provider.$testClear('security');
+    asl.run('http', () => {
+      asl.set(AUTH_SCHEME, 'jwt');
+      assert.throws(
+        () => permissionEvaluation.denies('confirm', 'voucher', asl),
+        testMatch.error({ code: 'leyyo.security.auth.grants-not-loaded' }),
+      );
     });
   });
 

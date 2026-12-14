@@ -74,7 +74,7 @@ class PermissionEvaluationImpl implements PermissionEvaluation {
     const [name, on] = this._split(action, resource);
     const security = securityArea.find();
     return security === undefined
-      ? SecurityProvider.prototype.hasPermission(name, on, scope)
+      ? SecurityProvider.prototype.denyPermission(name, on, scope)
       : security.denyPermission(name, on, scope);
   }
 
