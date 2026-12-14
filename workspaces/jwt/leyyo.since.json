@@ -1,0 +1,21 @@
+{
+  "leyyo.security.JwtAuthConfig": "2.0.0",
+  "leyyo.security.JwtAuthConfig.algorithms": "2.0.0",
+  "leyyo.security.JwtAuthConfig.allowedClients": "2.0.0",
+  "leyyo.security.JwtAuthConfig.audiences": "2.0.0",
+  "leyyo.security.JwtAuthConfig.clockToleranceSeconds": "2.0.0",
+  "leyyo.security.JwtAuthConfig.groupsClaim": "2.0.0",
+  "leyyo.security.JwtAuthConfig.header": "2.0.0",
+  "leyyo.security.JwtAuthConfig.issuers": "2.0.0",
+  "leyyo.security.JwtAuthConfig.jwksCacheMaxAgeMs": "2.0.0",
+  "leyyo.security.JwtAuthConfig.jwksStaleMaxAgeMs": "2.0.0",
+  "leyyo.security.JwtAuthConfig.jwksTimeoutMs": "2.0.0",
+  "leyyo.security.JwtAuthConfig.jwksUrl": "2.0.0",
+  "leyyo.security.JwtAuthConfig.scheme": "2.0.0",
+  "leyyo.security.JwtAuthConfig.secret": "2.0.0",
+  "leyyo.security.JwtAuthConfig.types": "2.0.0",
+  "leyyo.security.KeySetUnavailableError": "2.0.0",
+  "leyyo.security.TokenExpiredError": "2.0.0",
+  "leyyo.security.TokenInvalidError": "2.0.0",
+  "leyyo.security.TokenRevokedError": "2.0.0"
+}

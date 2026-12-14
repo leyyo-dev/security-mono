@@ -296,6 +296,7 @@ const requireBoundDef = tokenCheck<undefined>('RequireBoundToken', 'bound', (ctx
  * required: without one the route fails at start, and a call that still reaches the check fails
  * with a `DeveloperError` (`leyyo.security.provider.missing-hook`), never a pass.
  * @see RFC 9449
+ * @see RFC 8705 3
  */
 export const RequireBoundToken = requireBoundDef.factory(() => requireBoundDef.decorate(undefined));
 

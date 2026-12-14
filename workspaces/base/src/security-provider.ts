@@ -249,6 +249,7 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
    * `@AllowM2m` and `@RequireM2m`: whether the claims are of a machine (a client with no user).
    * By default a `sub` equal to `azp` / `client_id`, or no `sub` when `SECURITY_IS_SUBLESS_MACHINE`
    * is on (off by default).
+   * @see RFC 7519 4.1.2
    */
   isMachine(claims: Readonly<Record<string, unknown>>): boolean {
     const sub = claims['sub'];
@@ -262,6 +263,7 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
   /**
    * `@RequireBoundToken`: whether the proof of a bound token holds (a DPoP proof, the client
    * certificate of mTLS); a `cnf` claim alone proves nothing. No default.
+   * @see RFC 8705 3.1
    */
   verifyBinding(ctx: HandlerContext, cnf: Readonly<Record<string, unknown>>): boolean {
     throw notImplemented(this, 'verifyBinding', ctx.host.name, Object.keys(cnf).join(','));

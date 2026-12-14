@@ -182,6 +182,7 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
    * @throws {ConfigValueError} without an issuer (`SECURITY_JWT_ISSUERS`) or an audience
    * (`SECURITY_JWT_AUDIENCES`) outside a local run (`IS_LOCAL`), or for a secret
    * (`SECURITY_JWT_SECRET`) shorter than 32 bytes.
+   * @see RFC 7519 7.2
    * @see RFC 7515
    * @see RFC 7517
    */

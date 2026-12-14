@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.36 (2026-12-14)
+
+Name the external standards the code follows with @see tags (common-155)
+
 ## 2.0.35 (2026-12-11)
 
 security: trust baggage from machine-token calls
