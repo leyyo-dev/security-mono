@@ -107,6 +107,17 @@ describe('policy engine', () => {
     );
   });
 
+  test('[security-t239] a record with an own constructor key is judged by its class, also in a filtered list', async () => {
+    const row = Object.assign(new Order(1, 'ada'), { constructor: 'from-the-store' });
+    assert.equal(await policy.can('read', row, ada), true);
+    assert.equal(await policy.can('read', row, { userId: 'bob' }), false);
+    const kept = await policy.filter('read', [row, new Order(2, 'ada'), new Order(3, 'bob')], ada);
+    assert.deepEqual(
+      kept.map((o) => o.id),
+      [1, 2],
+    );
+  });
+
   test('[security-t75] authorize throws a 403 of the security group and logs the denial', async () => {
     const lines = logger.$testCapture();
     await policy.authorize('read', new Order(1, 'ada'), ada);

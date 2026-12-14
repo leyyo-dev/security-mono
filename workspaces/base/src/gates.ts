@@ -177,7 +177,9 @@ class GatesImpl implements Gates {
   }
 
   private _find(name: string): GateCheck | undefined {
-    return this._checks.get(name) ?? this._provided()[name];
+    // Own keys only: a name from a grant (`constructor`) never reaches Object.prototype.
+    const provided = this._provided();
+    return this._checks.get(name) ?? (Object.hasOwn(provided, name) ? provided[name] : undefined);
   }
 
   private _get(name: string, where?: string): GateCheck {

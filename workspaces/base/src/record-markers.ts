@@ -130,7 +130,8 @@ class RecordMarkingImpl implements RecordMarking {
   }
 
   private _read(cls: AnyClass): RecordMarkers {
-    const boundaries: Record<string, string> = {};
+    // No prototype: the models come from IAM data, so `constructor` must find nothing.
+    const boundaries: Record<string, string> = Object.create(null) as Record<string, string>;
     for (const entry of registry.decoratorsOf(cls, { def: boundaryDef })) {
       const model = entry.options as string;
       if (entry.member === undefined) {

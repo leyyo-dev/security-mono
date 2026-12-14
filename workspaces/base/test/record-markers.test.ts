@@ -47,6 +47,14 @@ describe('record markers', () => {
     assert.equal(recordMarking.of(Project), recordMarking.of(Project));
   });
 
+  test('[security-t241] the boundaries hold only the marked models: an IAM model such as constructor finds no field', () => {
+    const { boundaries } = recordMarking.of(Project);
+    for (const model of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      assert.equal(boundaries[model], undefined, model);
+    }
+    assert.equal(boundaries['location'], 'locationId');
+  });
+
   test('[security-t98] a subclass keeps the markers of its parent class', () => {
     testMatch.like(recordMarking.of(SubProject), {
       owner: 'ownerId',

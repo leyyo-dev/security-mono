@@ -101,6 +101,16 @@ describe('gates', () => {
     assert.throws(() => Gate(), testMatch.error({ code: 'leyyo.security.gate.no-name' }));
   });
 
+  test('[security-t240] a gate name is looked up among the gates only, never on Object.prototype', () => {
+    for (const name of ['constructor', 'toString', 'hasOwnProperty']) {
+      assert.throws(
+        () => gates.passes([name], { find: () => undefined }),
+        testMatch.error({ code: 'leyyo.security.gate.unknown' }),
+        name,
+      );
+    }
+  });
+
   test('[security-t56] @GateHandler methods become gates at start and leave at stop', () => {
     @Injectable()
     class OfficeGates {

@@ -329,7 +329,11 @@ class PolicyEngineImpl implements PolicyEngine {
         },
       );
     }
-    return (record as { constructor: AnyClass }).constructor;
+    // By the prototype: an own data key `constructor` (a plain row, a record filled from stored
+    // data) would name no class and fail the check, in a filtered list for every record.
+    return (
+      (Object.getPrototypeOf(record) as { constructor: AnyClass } | null)?.constructor ?? Object
+    );
   }
 
   private async _can(

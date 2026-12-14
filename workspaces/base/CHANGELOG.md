@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.37 (2026-12-14)
+
+Look records, gates and boundaries up by own keys only (security-203, security-204)
+
 ## 2.0.36 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)
