@@ -337,7 +337,7 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
         'SECURITY_JWT_JWKS_URL or SECURITY_JWT_SECRET is needed to verify tokens',
         {
           hint: 'A token is trusted only when its signature is checked, against the key set of the identity provider (RS256, ES256, ...) or a shared secret (HS256).',
-          fix: 'Set SECURITY_JWT_JWKS_URL to the JWKS endpoint of the identity provider (its /.well-known/jwks.json), or SECURITY_JWT_SECRET for HS256 tokens.',
+          fix: 'Set SECURITY_JWT_JWKS_URL to the JWKS endpoint of the identity provider (its /.well-known/jwks.json), or SECURITY_JWT_SECRET for HS256 tokens, before the config loads: SECURITY_JWT_* is read once, at load, so a process.env value set later is never seen. In code: JwtSecurityProvider.create().jwt({ jwksUrl }) or .jwt({ secret }).',
         },
       );
     }

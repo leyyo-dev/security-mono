@@ -168,7 +168,10 @@ such clients: the upgrade carries no token, so it would refuse the connection.
 
 Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for HS256,
 `SECURITY_JWT_SECRET`; without either, the first verification is a `DeveloperError`
-(`leyyo.security.jwt.no-key`). `SECURITY_JWT_ISSUERS` and `SECURITY_JWT_AUDIENCES` are required:
+(`leyyo.security.jwt.no-key`; the caller gets the hidden 500 of every developer error, the log
+names the keys). `SECURITY_JWT_*` is read once, when the config loads: a value written to
+`process.env` after that is never seen, so a key known only later goes into code instead
+(`.jwt({ secret })`, `.jwt({ jwksUrl })`). `SECURITY_JWT_ISSUERS` and `SECURITY_JWT_AUDIENCES` are required:
 empty, any issuer and any audience would be accepted (a token made for another service, or by
 another issuer), so outside a local run (`IS_LOCAL=true`) the first verification is a
 `ConfigValueError` naming the key; so is a `SECURITY_JWT_SECRET` shorter than 32 bytes, and a

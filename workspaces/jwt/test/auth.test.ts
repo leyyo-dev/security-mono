@@ -175,6 +175,11 @@ describe('JwtSecurityProvider.verify with a secret', () => {
   test('[security-t140] without a key it is a developer error', async () => {
     await assert.rejects(jwtAuth.verify('x.y.z'), (e: unknown) => {
       assert.ok(((e) => e instanceof DeveloperError && e.code === 'leyyo.security.jwt.no-key')(e));
+      // The fix names the keys, that they are read at load, and the options in code.
+      const fix = String((e as DeveloperError).params['fix']);
+      for (const part of ['SECURITY_JWT_SECRET', 'read once, at load', '.jwt({ secret })']) {
+        assert.ok(fix.includes(part), part);
+      }
       return true;
     });
   });
