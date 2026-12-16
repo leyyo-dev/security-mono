@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.43 (2026-12-16)
+
+Add permissionLoad and subjectLoad with a replaceable apply
+
 ## 2.0.42 (2026-12-16)
 
 Security: api-key sources per scheme; schemes described to the API documents (security-6)

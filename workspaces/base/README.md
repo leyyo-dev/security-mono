@@ -126,6 +126,24 @@ decorators are fixed: `setCallback` cannot replace them, so the provider is the 
 token stay). The field rules (`role`, `group`,
 `permission`) ask the same methods as the endpoint rules, so the two never disagree (security-t172, security-t48).
 
+`@LoadPermissions` and `@LoadSubject` stay checks (a `false` answer is 403), but how their answer
+is written into the call is replaceable, once, during the setup (before the lock):
+`permissionLoad.setApply((ctx, grants) => ...)` and `subjectLoad.setApply((ctx, subject) => ...)`.
+The default apply (`permissionLoad.defaultApply`, `subjectLoad.defaultApply`) writes what is
+described above, and `SUBJECT`; a replacement calls it to keep that and writes more (security-t251,
+security-t252, security-t253). The rules read `PERMISSIONS`, `ROLES`, `GROUPS` and `SUBJECT`, so a
+replacement that leaves one out leaves its rules without it. `ReadCaller` writes the grants of a
+public call through the same apply.
+
+```ts
+import { permissionLoad } from '@leyyo/security';
+
+permissionLoad.setApply((ctx, grants) => {
+  permissionLoad.defaultApply(ctx, grants);
+  ctx.set(TENANT_ROLES, grants.roles ?? []);
+});
+```
+
 | Class                   | Package               | Schemes                                      |
 | ----------------------- | --------------------- | -------------------------------------------- |
 | `PlainSecurityProvider` | `@leyyo/security`     | only those of `.security({ schemes })`       |
@@ -460,6 +478,19 @@ security-t226, security-t227):
   thread, in a class that is not isolated, and call the heavy work through its handle.
 - A worker whose main thread has no provider has no stand-in either: a security decorator there
   fails as without a provider (`leyyo.security.provider.none`).
+- A replaced apply (`permissionLoad.setApply`) is state of the module, and a worker imports only
+  the module of its class, never the application's setup. So:
+  - On the main thread the apply of the setup writes the grants of an isolated route, but only the
+    keys listed above cross into the worker; anything else the apply writes (`TENANT_ROLES` of the
+    example) is not there.
+  - In the worker, `@LoadPermissions` of the class writes the carried grants again through the
+    worker's own apply: the default one, unless the class's module (or a module it imports) calls
+    `setApply`.
+  - To have the same keys on both threads, put the `setApply` call in a module of its own
+    (`src/security/apply.ts`) and import it both from the setup and from the module of the
+    isolated class; the apply then rebuilds its keys from the carried grants. Keep such an apply a
+    function of the grants alone: it runs once per thread, each time on the same grants.
+  - `subjectLoad.setApply` has no use in a worker: `@LoadSubject` is main-thread-only there.
 
 ## Classes loaded after the start
 

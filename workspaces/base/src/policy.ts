@@ -11,7 +11,6 @@ import {
   registry,
   lifecycleExtensions,
   setupError,
-  token,
   type AnyClass,
   type Container,
   type DecoratorDef,
@@ -22,6 +21,7 @@ import { securityMiddleware } from './stereotypes.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
 import { PolicyDeniedError } from './errors/policy-denied.error.ts';
 import { securityArea } from './security-area.ts';
+import { SUBJECT, subjectLoad } from './subject-load.ts';
 
 /**
  * Record-level authorization. The security checks answer "may the caller call this endpoint";
@@ -55,9 +55,6 @@ import { securityArea } from './security-area.ts';
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- applications extend it by module augmentation
 export interface PolicySubject {}
-
-/** The caller as policies see it, written by `@LoadSubject`'s callback. */
-export const SUBJECT = token<PolicySubject>('leyyo.security.PolicySubject');
 
 /** Rules of a policy for one kind of record: `policy.for(Order)` or `policy` itself. */
 export interface PolicyView<R> {
@@ -470,7 +467,7 @@ const loadSubjectDef = builtin('leyyo.security.LoadSubject', () =>
         if (subject === false) {
           return false;
         }
-        ctx.set(SUBJECT, subject);
+        await subjectLoad.$leyyo.apply(ctx, subject);
         return true;
       },
     }),
@@ -479,7 +476,7 @@ const loadSubjectDef = builtin('leyyo.security.LoadSubject', () =>
 /**
  * Builds the caller as policies see it and writes it to `SUBJECT`, once per call: `loadSubject` of
  * the security provider answers; `false` answers 403. A provider that does not answer it fails
- * the start.
+ * the start. The writing is replaceable: `subjectLoad.setApply(...)`.
  */
 export const LoadSubject = loadSubjectDef.factory(() => loadSubjectDef.decorate());
 

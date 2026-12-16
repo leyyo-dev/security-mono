@@ -58,7 +58,13 @@ chooses from), `gates()` (gates of the provider next to the `@GateHandler` metho
   method with the one of `SecurityProvider.prototype`.
 - `loadPermissions` answers `{ permissions, roles, groups }` or `false`; the decorator writes the
   lists it is given. It never writes the context itself, so the answer can be cached and tested as
-  a value (the signature part of security-3; `@LoadPermissions` stays a check, not an enricher).
+  a value (the signature part of security-3).
+- `@LoadPermissions` and `@LoadSubject` stay checks, not enrichers (security-3, option B, the user
+  2026-12-16): an enricher of the core runs before every check of its stage, so it could not wait
+  for `@Authenticate`, and it has no failure, while a `false` answer is a 403. Only the writing is
+  replaceable: `permissionLoad.setApply` and `subjectLoad.setApply`, once and before the lock (as
+  `setCallback` of the core), the default kept as `defaultApply` for a replacement to call.
+  `ReadCaller` writes through the same apply. `SUBJECT` moved to `subject-load.ts` with it.
 
 ### What it replaced
 

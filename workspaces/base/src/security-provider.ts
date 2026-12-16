@@ -124,7 +124,7 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
   }
 
   /**
-   * `@LoadPermissions`: what IAM grants the caller, written to `PERMISSIONS`, `ROLES` and
+   * `@LoadPermissions`: what IAM grants the caller, written (by `permissionLoad`) to `PERMISSIONS`, `ROLES` and
    * `GROUPS`; `false` answers 403, a thrown error (IAM down) passes as it is. Should cache. No
    * default: a provider whose application uses `@LoadPermissions` must override it.
    */

@@ -2,7 +2,8 @@
  * Security middleware: the mechanism only. What decides comes from the security provider attached
  * by the application (`SecurityProvider`): the schemes of `@Authenticate`, the grants of
  * `@LoadPermissions`, the answers of the permission, role and group rules. Their callbacks are
- * fixed, so `setCallback` cannot replace them. All of them are
+ * fixed, so `setCallback` cannot replace them; how the grants are written into the call is
+ * replaceable (`permissionLoad.setApply`). All of them are
  * checks that run before the input pipeline, in a fixed order (`after`): authentication, then
  * the claim checks, then loading permissions, then the permission, role and group rules (a rule
  * waits only for what it reads).
@@ -16,13 +17,10 @@ import {
   DeveloperError,
   catalog,
   ForbiddenError,
-  GROUPS,
   lifecycleExtensions,
   logger,
-  PERMISSIONS,
   pipeline,
   registry,
-  ROLES,
   UnauthorizedError,
   type AnyClass,
   type CheckFailure,
@@ -35,7 +33,7 @@ import { securityMiddleware } from './stereotypes.ts';
 import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 import { isAcceptedMachine } from './token-checks.ts';
 import { claimTexts } from './claim-texts.ts';
-import type { CallerGrants } from './security-provider.ts';
+import { permissionLoad } from './permission-load.ts';
 
 // MQTT messages come from devices and other outside callers: their handlers run in an `mqtt`
 // context (leyyo/mqtt-mono). Newer @leyyo/core lists it among its built-in contexts; adding it again
@@ -175,22 +173,6 @@ export const RequireScope = requireScopeDef.factory((...scopes: string[]) =>
   requireScopeDef.decorate(scopes),
 );
 
-/**
- * Writes the lists IAM granted the caller. A list left out is written empty, so after a load no
- * list is missing (a missing one means the grants were never loaded, which the deny rules refuse);
- * only the groups a scheme wrote from the token (`groupsClaim` of the JWT scheme) stay as they are
- * when the grants leave them out.
- */
-function writeGrants(ctx: HandlerContext, grants: CallerGrants): void {
-  ctx.set(PERMISSIONS, Object.freeze([...(grants.permissions ?? [])]));
-  ctx.set(ROLES, Object.freeze([...(grants.roles ?? [])]));
-  if (grants.groups !== undefined) {
-    ctx.set(GROUPS, Object.freeze([...grants.groups]));
-  } else if (ctx.find(GROUPS) === undefined) {
-    ctx.set(GROUPS, Object.freeze([]));
-  }
-}
-
 const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
   securityMiddleware(
     defineCheck({
@@ -205,7 +187,7 @@ const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
         if (grants === false) {
           return false;
         }
-        writeGrants(ctx, grants);
+        await permissionLoad.$leyyo.apply(ctx, grants);
         return true;
       },
     }),
@@ -214,7 +196,8 @@ const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
 /**
  * Loads what IAM grants the caller into `PERMISSIONS`, `ROLES` and `GROUPS`: `loadPermissions` of
  * the security provider answers (it should cache); `false` answers 403, a thrown error (IAM down)
- * passes as it is. A provider that does not answer it fails the start.
+ * passes as it is. A provider that does not answer it fails the start. The writing is replaceable:
+ * `permissionLoad.setApply(...)`.
  */
 export const LoadPermissions = loadPermissionsDef.factory(() => loadPermissionsDef.decorate());
 
@@ -372,7 +355,7 @@ async function readCaller(ctx: HandlerContext): Promise<void> {
   try {
     const grants = await security.loadPermissions(ctx);
     if (grants !== false) {
-      writeGrants(ctx, grants);
+      await permissionLoad.$leyyo.apply(ctx, grants);
     }
   } catch (e) {
     // The call is public: IAM being down leaves the caller without grants, it fails nothing.

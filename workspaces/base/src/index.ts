@@ -25,11 +25,23 @@ export {
   Policy,
   policy,
   type PolicyEngine,
-  SUBJECT,
   type AuthorizeOptions,
   type PolicySubject,
   type PolicyView,
 } from './policy.ts';
+export {
+  permissionLoad,
+  type PermissionApply,
+  type PermissionLoad,
+  type PermissionLoadLeyyo,
+} from './permission-load.ts';
+export {
+  SUBJECT,
+  subjectLoad,
+  type SubjectApply,
+  type SubjectLoad,
+  type SubjectLoadLeyyo,
+} from './subject-load.ts';
 export { PolicyDeniedError } from './errors/policy-denied.error.ts';
 export { claimTexts } from './claim-texts.ts';
 export { FieldOperationItems, type FieldOperation } from './field-operation.ts';
