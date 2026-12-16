@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.41 (2026-12-16)
+
+@leyyo/security/testing: TestSecurityProvider for secured routes without a JWT (security-177)
+
 ## 2.0.40 (2026-12-16)
 
 @GateHandler of a unit loaded after the start registers its gate (security-217)

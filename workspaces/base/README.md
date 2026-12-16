@@ -151,6 +151,33 @@ AcmeSecurityProvider.create()
   .attach();
 ```
 
+## Testing secured routes
+
+`TestSecurityProvider` of `@leyyo/security/testing` tests secured routes without a JWT. Its `test`
+scheme reads the identity of a call from `Authorization: Test <credential>`, which
+`TestSecurityProvider.header(identity)` makes (the base64url of the identity's JSON), or takes the
+identity of `.test({ identity })` when the call carries none; `@LoadPermissions` and
+`@LoadSubject` answer from it:
+
+```ts
+import { TestSecurityProvider } from '@leyyo/security/testing';
+
+TestSecurityProvider.create()
+  .test({ identity: { sub: 'u1', permissions: ['orders:read'], roles: ['clerk'] } })
+  .attach();
+
+await fetch(`${origin}/orders`, {
+  headers: TestSecurityProvider.header({ sub: 'u2', permissions: [] }),
+}); // 403
+```
+
+An identity has `sub` (written to `sub` of `AUTH_CLAIMS`), `claims`, `permissions`, `roles`,
+`groups` and `subject` (the policy subject; `@LoadSubject` answers 403 without it). A credential
+that is not the JSON of an identity is `CredentialsInvalidError`. Since it lets a call be anyone,
+the provider attaches only in `test` (Vitest sets `NODE_ENV=test`), in `development` and on a
+developer machine (`IS_LOCAL`); elsewhere, and where no environment is stated, `attach` fails with
+`leyyo.security.test-provider-outside-tests`.
+
 ## Authentication schemes
 
 `@Authenticate('jwt', 'api-key')` takes the one credential the call carries among the schemes it
