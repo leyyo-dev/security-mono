@@ -308,7 +308,8 @@ only a transport told to trust its network (`SERVER_IS_BAGGAGE_TRUSTED`,
 
 A gate is a named condition of the call (work hours, a recent MFA, a second approver), never free
 code in the data: `@GateHandler('work-hours')` on a public method of an injectable registers it
-at start (or `gates.register(name, (q) => ...)`; security-t55). `@Gate('work-hours', 'mfa-recent')` runs gates
+at start, or when the unit of a lazy class loads (security-t245), before the unit's `@Gate`s are
+checked (or `gates.register(name, (q) => ...)`; security-t55). `@Gate('work-hours', 'mfa-recent')` runs gates
 on an endpoint after the permissions are loaded; all must pass, else `GateClosedError` (403) with
 the first closed one. A grant may carry gates too: the product's evaluator asks
 `gates.passes(names, scope, action, resource)` for each allowing grant. A gate is synchronous: it
@@ -454,7 +455,5 @@ run. The next use loads and checks again; fix the class (or the chain: `@Authent
 `@LoadPermissions` on the app, the class or the method) and deploy. `LEYYO_LAZY=off` loads every
 lazy class before the start, so the tests find such a class at start, as an eager one.
 
-The app's pipeline was checked at start and is not checked again. Two limits remain: a module
-imported with a plain `import()` after the start, outside the catalog, is not checked, and a
-`@GateHandler` method of a lazy class registers no gate (register those on a class loaded at
-start, or with `gates.register`).
+The app's pipeline was checked at start and is not checked again. One limit remains: a module
+imported with a plain `import()` after the start, outside the catalog, is not checked.

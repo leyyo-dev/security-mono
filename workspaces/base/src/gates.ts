@@ -285,7 +285,8 @@ const gateHandlerDef = builtin('leyyo.security.GateHandler', () =>
 );
 
 /**
- * Registers a method of an injectable as a named gate, at start:
+ * Registers a method of an injectable as a named gate, at start, or when the unit of its class
+ * loads after the start:
  * `@GateHandler('work-hours') workHours(q: GateQuestion): boolean { ... }`.
  */
 export const GateHandler = gateHandlerDef.factory((name: string) => gateHandlerDef.decorate(name));
@@ -315,9 +316,35 @@ lifecycleExtensions.add({
       }
     }
     gates.verify();
-    // A `@Gate` of a unit loaded after the start names a known gate, or the load fails.
-    const stop = catalog.onLoaded(({ classes }) => {
-      gates.verify(classes);
+    // The `@GateHandler` methods of a unit loaded after the start become gates too (security-217),
+    // then a `@Gate` of the unit names a known gate, or the load fails and its gates leave again.
+    const stop = catalog.onLoaded(({ classes, container: into }) => {
+      const late: string[] = [];
+      try {
+        for (const cls of classes) {
+          for (const { member, name } of handlersOf(cls)) {
+            const method = (cls.prototype as Record<string, unknown>)[member];
+            if (typeof method !== 'function') {
+              continue;
+            }
+            refuseAsync(name, method);
+            // The unit's classes are not made before its load ends: the instance comes with the
+            // gate's first question.
+            gates.register(name, (q) => {
+              const instance = into.get(cls) as Record<string, unknown>;
+              return (instance[member] as GateCheck).call(instance, q);
+            });
+            late.push(name);
+          }
+        }
+        gates.verify(classes);
+      } catch (e) {
+        for (const name of late) {
+          gatesImpl.remove(name);
+        }
+        throw e;
+      }
+      added.push(...late);
     });
     return () => {
       stop();

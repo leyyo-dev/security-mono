@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.40 (2026-12-16)
+
+@GateHandler of a unit loaded after the start registers its gate (security-217)
+
 ## 2.0.39 (2026-12-14)
 
 Judge a caller given for another viewer by its own grants; a deny without a provider asks denyPermission (security-220)

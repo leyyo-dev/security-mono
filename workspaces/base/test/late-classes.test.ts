@@ -6,6 +6,7 @@ import {
   DeveloperError,
   defineUnit,
   Fqn,
+  Injectable,
   Lifecycle,
   lazyHost,
   logger,
@@ -20,6 +21,9 @@ import {
   Authorize,
   AuthorizeQuery,
   Gate,
+  GateHandler,
+  gates,
+  type GateQuestion,
   HasPermission,
   LoadPermissions,
   LoadSubject,
@@ -207,6 +211,37 @@ describe('checks of the classes loaded after the start', () => {
       }
       return LateWriteApi;
     });
+  });
+
+  test('[security-t245] a @GateHandler of a unit loaded after the start becomes a gate its @Gate names (security-217)', async () => {
+    let asked = 0;
+    const unit = lateUnit('late-test.LateGatedApi', (fqn) => {
+      @Injectable()
+      class LateGates {
+        @GateHandler('late-hours')
+        lateHours(q: GateQuestion): boolean {
+          asked += 1;
+          return q.gate === 'late-hours';
+        }
+      }
+      @Fqn(fqn)
+      @Api()
+      @Authenticate()
+      class LateGatedApi {
+        @Get('/gated')
+        @Gate('late-hours')
+        @Output('string')
+        read(): string {
+          return LateGates.name;
+        }
+      }
+      return LateGatedApi;
+    });
+    await unit.load(options);
+    assert.equal(unit.state, 'ready');
+    assert.equal(gates.has('late-hours'), true);
+    assert.equal(gates.passes(['late-hours'], { find: () => undefined }), true);
+    assert.equal(asked, 1);
   });
 
   test('[security-t216] through a lazy host the area fails the load with the error of the check; a class that passes loads', async () => {
