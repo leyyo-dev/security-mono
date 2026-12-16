@@ -196,6 +196,15 @@ and its realm; `api-key` has no standard challenge and adds none, nor does a sch
 is set with `errorHeaders` of `@leyyo/core`, beside the error, so it never shows in the body or
 the logs (security-t231); the HTTP server writes it.
 
+**API documents.** A scheme may describe itself as an OpenAPI Security Scheme Object
+(`document()`): `jwt` as `{ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }`, `basic` as
+`{ type: 'http', scheme: 'basic' }`, `api-key` as `{ type: 'apiKey', in, name }` of where it reads
+the key. At start the package gives `securityDocs` of `@leyyo/core` the described schemes and,
+per handler, the schemes its `@Authenticate` accepts (the method's, else the class's, else the
+application's; the defaults for a bare one), so `@leyyo/doc-openapi` writes
+`components.securitySchemes` and each operation's `security` without them being passed by hand
+(security-t250).
+
 The schemes come from the provider: `jwt` of `JwtSecurityProvider`, and those given to its setup,
 `.security({ schemes: { basic: basicAuth.scheme(verify), 'api-key': apiKeyAuth.scheme(verify) } })`
 of `@leyyo/security-basic` and `@leyyo/security-api-key`, or an own `{ extract, verify, challenge? }`. A name

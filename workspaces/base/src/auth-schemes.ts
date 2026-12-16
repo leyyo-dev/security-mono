@@ -11,6 +11,7 @@ import {
   registry,
   type AnyClass,
   type HandlerContext,
+  securityDocs,
 } from '@leyyo/core';
 import { MultipleCredentialsError } from './errors/multiple-credentials.error.ts';
 import { CarriedSecurityProvider } from './carried-security.ts';
@@ -37,6 +38,11 @@ export interface AuthScheme {
    * @see RFC 9110 11.6.1
    */
   challenge?(): string | undefined;
+  /**
+   * The scheme as an OpenAPI Security Scheme Object (`{ type: 'http', scheme: 'bearer' }`), for the
+   * API documents (`securityDocs` of `@leyyo/core`); `undefined` (or left out) when it has none.
+   */
+  document?(): Readonly<Record<string, unknown>> | undefined;
 }
 
 /**
@@ -68,6 +74,17 @@ export interface AuthSchemes {
    * @throws {DeveloperError} `leyyo.security.provider.none`, `leyyo.security.auth.unknown-scheme`.
    */
   verify(classes?: readonly AnyClass[]): void;
+  /**
+   * The OpenAPI Security Scheme Objects of the provider's schemes that describe themselves
+   * (`document`), by name; empty without a provider.
+   */
+  documents(): Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /**
+   * The schemes a handler accepts: those of its `@Authenticate` (the method's, else the class's,
+   * else the application's), the provider's `defaultSchemes` for none; `undefined` when no
+   * `@Authenticate` runs on it or there is no provider.
+   */
+  schemesOf(cls: AnyClass, member: string): readonly string[] | undefined;
 }
 
 const AUTHENTICATE = 'leyyo.security.Authenticate';
@@ -163,6 +180,39 @@ class AuthSchemesImpl implements AuthSchemes {
     }
   }
 
+  documents(): Readonly<Record<string, Readonly<Record<string, unknown>>>> {
+    const security = securityArea.find();
+    if (security === undefined || security instanceof CarriedSecurityProvider) {
+      return {};
+    }
+    const out: Record<string, Readonly<Record<string, unknown>>> = {};
+    for (const [name, scheme] of security.schemeMap) {
+      const document = scheme.document?.();
+      if (document !== undefined) {
+        out[name] = document;
+      }
+    }
+    return out;
+  }
+
+  schemesOf(cls: AnyClass, member: string): readonly string[] | undefined {
+    const security = securityArea.find();
+    if (security === undefined || security instanceof CarriedSecurityProvider) {
+      return undefined;
+    }
+    const def = registry.get(AUTHENTICATE);
+    const entries = registry.decoratorsOf(cls, { def });
+    const entry =
+      entries.find((e) => e.member === member) ?? entries.find((e) => e.member === undefined);
+    const app = pipeline.middleware.find((m) => m.def === def);
+    if (entry === undefined && app === undefined) {
+      return undefined;
+    }
+    const names = (entry === undefined ? app?.options : entry.options) as
+      readonly string[] | undefined;
+    return names === undefined || names.length === 0 ? security.defaultSchemes : names;
+  }
+
   private _get(security: SecurityProvider, name: string, where: string): AuthScheme {
     const scheme = security.schemeMap.get(name);
     if (scheme === undefined) {
@@ -189,6 +239,11 @@ lifecycleExtensions.add({
   name: 'leyyo.security.auth-schemes',
   attach: () => {
     authSchemes.verify();
+    // The API documents show the schemes and what each route accepts (security-6).
+    securityDocs.use({
+      schemes: () => authSchemes.documents(),
+      schemesOf: (cls, member) => authSchemes.schemesOf(cls, member),
+    });
     // The classes of a unit loaded after the start are checked before they serve.
     return catalog.onLoaded(({ classes }) => {
       authSchemes.verify(classes);

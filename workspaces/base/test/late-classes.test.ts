@@ -68,7 +68,7 @@ function lateUnit(fqn: string, define: (fqn: string) => AnyClass) {
 }
 
 describe('checks of the classes loaded after the start', () => {
-  test('[security-t214] a lazy class whose deny rule meets no @LoadPermissions fails its load, logged with the key, and never serves', async () => {
+  test('[security-t214] a lazy class whose deny rule meets no @LoadPermissions fails its load with the key, unlogged for its caller to log, and never serves', async () => {
     const unit = defineUnit('late-test.Grants', {
       entries: { 'late-test.LateGrantsApi': () => import('./fixtures/late-grants.ts') },
     });
@@ -83,9 +83,9 @@ describe('checks of the classes loaded after the start', () => {
       assert.equal(unit.state, 'failed');
       const { LateGrantsApi } = await import('./fixtures/late-grants.ts');
       assert.equal(container.isResolved(LateGrantsApi), false);
+      // The caller of the load logs it once (core 2.0.240, common-1525), not the check.
       const logged = lines.filter((l) => l.error?.code === 'leyyo.security.auth.no-grants');
-      assert.equal(logged.length, 1);
-      assert.equal(logged[0]?.level, 'error');
+      assert.equal(logged.length, 0);
     } finally {
       logger.$testReset();
     }

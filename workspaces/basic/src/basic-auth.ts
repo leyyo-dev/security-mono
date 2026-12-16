@@ -49,6 +49,7 @@ class BasicAuthImpl implements BasicAuth {
       extract: (ctx) => this._extract(ctx),
       verify: (credential, ctx) => this._verify(credential, ctx, verify),
       challenge: () => this._challenge(),
+      document: () => ({ type: 'http', scheme: 'basic' }),
     };
   }
 

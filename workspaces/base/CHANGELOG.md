@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.42 (2026-12-16)
+
+Security: api-key sources per scheme; schemes described to the API documents (security-6)
+
 ## 2.0.41 (2026-12-16)
 
 @leyyo/security/testing: TestSecurityProvider for secured routes without a JWT (security-177)

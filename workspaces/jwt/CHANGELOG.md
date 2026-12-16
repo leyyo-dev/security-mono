@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-16)
+
+Security: api-key sources per scheme; schemes described to the API documents (security-6)
+
 ## 2.0.23 (2026-12-14)
 
 Say in the no-key error that SECURITY_JWT_* is read at load and name the options in code (security-221)

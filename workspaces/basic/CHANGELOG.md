@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.15 (2026-12-16)
+
+Security: api-key sources per scheme; schemes described to the API documents (security-6)
+
 ## 2.0.14 (2026-12-14)
 
 Add the since records of the config keys

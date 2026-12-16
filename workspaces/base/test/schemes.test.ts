@@ -9,6 +9,7 @@ import {
   logger,
   Output,
   provider,
+  securityDocs,
   type AnyClass,
   type HandlerContext,
 } from '@leyyo/core';
@@ -18,6 +19,13 @@ import { attachSecurity, httpFixture, invokeHandler } from './support.ts';
 const { Api, Get } = httpFixture('schemes-test');
 
 type Raw = Record<string, string | undefined>;
+
+/** A class no authentication runs on. */
+class Probe {
+  probe(): string {
+    return 'probe';
+  }
+}
 
 /** A scheme reading `raw[name]`; the credential `bad` is refused. */
 function scheme(name: string) {
@@ -124,6 +132,20 @@ describe('authentication schemes', () => {
     testMatch.like(await run('plain', { 'api-key': 'k1' }), { status: 401 });
     attachSecurity({}, { schemes: both, defaultSchemes: ['api-key'] });
     testMatch.like(await run('plain', { 'api-key': 'k1' }), { ok: true });
+  });
+
+  test('[security-t250] the API documents get the schemes that describe themselves and what each route accepts', () => {
+    const described = { ...scheme('jwt'), document: () => ({ type: 'http', scheme: 'bearer' }) };
+    attachSecurity({}, { schemes: { ...both, jwt: described }, defaultSchemes: ['api-key'] });
+    verifyAtStart();
+    const source = securityDocs.source;
+    assert.ok(source !== undefined);
+    testMatch.same(source.schemes(), { jwt: { type: 'http', scheme: 'bearer' } });
+    testMatch.same(source.schemesOf(SchemeApi, 'both'), ['jwt', 'api-key']);
+    testMatch.same(source.schemesOf(SchemeApi, 'plain'), ['api-key']);
+    // A class without @Authenticate, the application adding none.
+    assert.equal(source.schemesOf(Probe, 'probe'), undefined);
+    securityDocs.$testReset();
   });
 
   test('[security-t103] an unknown scheme fails at start, also among the defaults', () => {

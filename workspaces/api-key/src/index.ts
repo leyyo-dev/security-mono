@@ -5,5 +5,7 @@ export {
   apiKeyAuth,
   type ApiKeyAuth,
   type ApiKeyIdentity,
+  type ApiKeySchemeOptions,
+  type ApiKeySource,
   type ApiKeyVerifier,
 } from './api-key-auth.ts';

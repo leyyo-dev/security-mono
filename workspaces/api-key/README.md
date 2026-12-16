@@ -92,3 +92,30 @@ time (`===` tells an attacker how many characters matched).
 | `SECURITY_API_KEY_QUERY`  | `false`   | also takes the key from the query parameter `apiKey`; keys in URLs end up in access logs, a warning is logged |
 
 In code: `apiKeyAuth.settings.configure({ query: true })`.
+
+## A key read elsewhere on some routes
+
+A scheme of its own name reads the key where those routes need it: a header, a query parameter or
+a cookie (`ApiKeySource`, OpenAPI's `in` and `name`), in order, the first that holds one winning.
+The routes name it in `@Authenticate`:
+
+```ts
+PlainSecurityProvider.create()
+  .security({
+    schemes: {
+      'api-key': apiKeyAuth.scheme(verify),
+      'partner-key': apiKeyAuth.scheme(verifyPartner, {
+        from: [{ in: 'header', name: 'Partner-Key' }, { in: 'cookie', name: 'partner_key' }],
+      }),
+    },
+  })
+  .attach();
+
+@Authenticate('partner-key')
+export class PartnerApi { ... }
+```
+
+A query source is warned about at start, as `SECURITY_API_KEY_QUERY` is. A source without a name
+or of another part fails with `leyyo.security.api-key.wrong-source`. The API documents show each
+scheme as the OpenAPI `apiKey` scheme of its first source (`document()`; security-t249), without
+being told (see "API documents" of `@leyyo/security`).

@@ -118,4 +118,43 @@ describe('the api-key scheme', () => {
       logger.$testReset();
     }
   });
+
+  test('[security-t249] a scheme of its own reads its sources in order, cookies too, and describes the first for OpenAPI', () => {
+    const own = apiKeyAuth.scheme(verify, {
+      from: [
+        { in: 'cookie', name: 'partner_key' },
+        { in: 'query', name: 'key' },
+      ],
+    });
+    const extract = (request: CallRequest): string | undefined =>
+      asl.run('http', () => {
+        const ctx = new HandlerContext({
+          context: 'http',
+          host: Probe,
+          member: 'probe',
+          raw: undefined,
+        });
+        ctx.setLocal(CALL_REQUEST, request);
+        return own.extract(ctx);
+      });
+    assert.equal(
+      extract({ headers: { cookie: 'theme=dark; partner_key=k%2Dpartner' }, query: { key: 'q' } }),
+      'k-partner',
+    );
+    assert.equal(extract({ headers: { cookie: 'theme=dark' }, query: { key: 'q' } }), 'q');
+    // The default header is not among its sources.
+    assert.equal(extract({ headers: { 'api-key': 'k-partner' }, query: {} }), undefined);
+    testMatch.same(own.document?.(), { type: 'apiKey', in: 'cookie', name: 'partner_key' });
+    testMatch.same(apiKeyAuth.scheme(verify).document?.(), {
+      type: 'apiKey',
+      in: 'header',
+      name: 'Api-Key',
+    });
+    for (const from of [[], [{ in: 'body', name: 'key' }], [{ in: 'header', name: ' ' }]]) {
+      assert.throws(
+        () => apiKeyAuth.scheme(verify, { from: from as never }),
+        testMatch.error({ code: 'leyyo.security.api-key.wrong-source' }),
+      );
+    }
+  });
 });
