@@ -6,13 +6,19 @@ import {
   AUTH_CLAIMS,
   AUTH_SCHEME,
   CALL_REQUEST,
+  ForbiddenError,
   HandlerContext,
   logger,
   registry,
   UnauthorizedError,
 } from '@leyyo/core';
 import { caller } from '@leyyo/caller';
-import { Authenticate, CredentialsInvalidError, PlainSecurityProvider } from '@leyyo/security';
+import {
+  Authenticate,
+  CredentialsInvalidError,
+  PlainSecurityProvider,
+  PlainTextCredentialsError,
+} from '@leyyo/security';
 import { basicAuth, type BasicVerifier } from '@leyyo/security-basic';
 
 class Probe {
@@ -32,7 +38,7 @@ function basic(text: string): string {
   return `Basic ${Buffer.from(text).toString('base64')}`;
 }
 
-async function authenticate(headers: Record<string, string>) {
+async function authenticate(headers: Record<string, string>, isTls?: boolean) {
   return asl.run('http', async () => {
     const ctx = new HandlerContext({
       context: 'http',
@@ -40,7 +46,7 @@ async function authenticate(headers: Record<string, string>) {
       member: 'probe',
       raw: undefined,
     });
-    ctx.setLocal(CALL_REQUEST, { query: {}, headers });
+    ctx.setLocal(CALL_REQUEST, { query: {}, headers, ...(isTls === undefined ? {} : { isTls }) });
     // No credential of the schemes is a 401 with their challenges (WWW-Authenticate).
     const ok = await registry
       .get(Authenticate)
@@ -122,6 +128,39 @@ describe('the basic scheme', () => {
         assert.equal(kept.includes(secret), false, secret);
       }
     } finally {
+      logger.$testReset();
+    }
+  });
+
+  test('[security-t254] credentials that came over plain HTTP are refused before they are checked; over TLS they pass', async () => {
+    const refused = await testTool.rejectionOf(
+      authenticate({ authorization: basic('ada:p:ss') }, false),
+    );
+    assert.ok(refused instanceof PlainTextCredentialsError);
+    // The class of 403: the status follows the class.
+    assert.ok(refused instanceof ForbiddenError);
+    testMatch.same(refused.toPublicJSON().params, { scheme: 'basic' });
+    // A wrong password over plain HTTP is refused the same way: it is never checked.
+    await assert.rejects(
+      authenticate({ authorization: basic('ada:wrong') }, false),
+      PlainTextCredentialsError,
+    );
+    testMatch.like(await authenticate({ authorization: basic('ada:p:ss') }, true), { ok: true });
+    // A transport that cannot tell passes.
+    testMatch.like(await authenticate({ authorization: basic('ada:p:ss') }), { ok: true });
+  });
+
+  test('[security-t255] with plainTextReason plain HTTP passes, warned of once with the reason', async () => {
+    const lines = logger.$testCapture();
+    basicAuth.settings.configure({ plainTextReason: 'a mesh with mTLS between the pods' });
+    try {
+      testMatch.like(await authenticate({ authorization: basic('ada:p:ss') }, false), { ok: true });
+      testMatch.like(await authenticate({ authorization: basic('ada:p:ss') }, false), { ok: true });
+      const warned = lines.filter((l) => l.message === 'basic credentials came over plain HTTP');
+      assert.equal(warned.length, 1);
+      testMatch.like(warned[0]?.fields, { reason: 'a mesh with mTLS between the pods' });
+    } finally {
+      basicAuth.settings.$testReset();
       logger.$testReset();
     }
   });

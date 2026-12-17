@@ -18,6 +18,7 @@
   "leyyo.security.GateClosedError": "2.0.0",
   "leyyo.security.MachineTokenDeniedError": "2.0.0",
   "leyyo.security.MultipleCredentialsError": "2.0.0",
+  "leyyo.security.PlainTextCredentialsError": "2.0.0",
   "leyyo.security.PolicyDeniedError": "2.0.0",
   "leyyo.security.RecordAccessConfig": "2.0.0",
   "leyyo.security.RecordAccessConfig.allowTokens": "2.0.0",

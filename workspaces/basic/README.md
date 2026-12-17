@@ -85,12 +85,26 @@ a configured password with `secretMatcher.equals` of `@leyyo/security` (constant
 an attacker how many characters matched); passwords of users are kept with a password hash
 (argon2, bcrypt, scrypt), whose library compares them.
 
+## Only over TLS
+
+Basic sends the password readable, so it is safe only inside TLS (RFC 7617 4). Credentials that
+came over plain HTTP are refused before they are checked, with `PlainTextCredentialsError` of
+`@leyyo/security` (403, params `{ scheme: 'basic' }`), so a wrong client learns of it at once
+instead of sending the password in plain text for months (security-t254). Whether a call came over
+TLS is `requestTls` of `@leyyo/core`: the scheme a trusted proxy states when `@leyyo/caller-ip` is
+imported and the ingress is among its `CALLER_IP_TRUSTED_PROXIES` (`X-Forwarded-Proto`, `Forwarded:
+proto=`; an ingress that ends TLS makes the socket of the service plain HTTP), else the socket of
+the server. A transport that cannot tell lets the call pass. A developer machine (`IS_LOCAL`) only
+gets one warning, and so does a deploy that sets `SECURITY_BASIC_PLAIN_TEXT_REASON` (a network
+trusted end to end, a mesh with mTLS between the pods), with the reason in it (security-t255).
+
 ## Settings
 
-| Key                     | Default         | What                                                                                         |
-| ----------------------- | --------------- | -------------------------------------------------------------------------------------------- |
-| `SECURITY_BASIC`        | on              | `off`: calls carry no credential of the `basic` scheme                                       |
-| `SECURITY_BASIC_HEADER` | `Authorization` | the header read                                                                              |
-| `SECURITY_BASIC_REALM`  | `api`           | the realm of the challenge of a 401 (`WWW-Authenticate: Basic realm="api", charset="UTF-8"`) |
+| Key                                | Default         | What                                                                                         |
+| ---------------------------------- | --------------- | -------------------------------------------------------------------------------------------- |
+| `SECURITY_BASIC`                   | on              | `off`: calls carry no credential of the `basic` scheme                                       |
+| `SECURITY_BASIC_HEADER`            | `Authorization` | the header read                                                                              |
+| `SECURITY_BASIC_REALM`             | `api`           | the realm of the challenge of a 401 (`WWW-Authenticate: Basic realm="api", charset="UTF-8"`) |
+| `SECURITY_BASIC_PLAIN_TEXT_REASON` | —               | why credentials may come over plain HTTP here; unset, such a call is refused (403)           |
 
 In code: `basicAuth.settings.configure({ header: 'Proxy-Authorization' })`.

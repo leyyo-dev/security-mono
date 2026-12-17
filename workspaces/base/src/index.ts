@@ -121,6 +121,7 @@ export {
   type Gates,
 } from './gates.ts';
 export { GateClosedError } from './errors/gate-closed.error.ts';
+export { PlainTextCredentialsError } from './errors/plain-text-credentials.error.ts';
 export {
   Boundary,
   Classification,

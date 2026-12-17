@@ -1,5 +1,6 @@
 {
   "leyyo.security.BasicAuthConfig": "2.0.0",
   "leyyo.security.BasicAuthConfig.header": "2.0.0",
+  "leyyo.security.BasicAuthConfig.plainTextReason": "2.0.0",
   "leyyo.security.BasicAuthConfig.realm": "2.0.0"
 }

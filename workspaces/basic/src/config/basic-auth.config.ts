@@ -16,4 +16,13 @@ export class BasicAuthConfig {
    */
   @Field('leyyo.core.PlainText')
   realm = 'api';
+  /**
+   * `SECURITY_BASIC_PLAIN_TEXT_REASON`: why Basic credentials may come over plain HTTP here (a
+   * network the deploy trusts end to end); with it such a call passes and one warning names the
+   * reason. Unset, the default: a call whose credentials came in plain text is refused
+   * (`PlainTextCredentialsError`, 403), judged by `requestTls` of `@leyyo/core` (security-7). A
+   * developer machine (`IS_LOCAL`) only gets the warning.
+   */
+  @Field('leyyo.core.PlainText | undefined')
+  plainTextReason: string | undefined;
 }

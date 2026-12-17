@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.44 (2026-12-17)
+
+Refuse credentials sent in plain text (PlainTextCredentialsError)
+
 ## 2.0.43 (2026-12-16)
 
 Add permissionLoad and subjectLoad with a replaceable apply

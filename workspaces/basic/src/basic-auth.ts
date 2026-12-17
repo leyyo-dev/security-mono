@@ -1,6 +1,19 @@
-import { AUTH_CLAIMS, CALL_REQUEST, DeveloperError, type HandlerContext } from '@leyyo/core';
+import {
+  AUTH_CLAIMS,
+  CALL_REQUEST,
+  CommonConfig,
+  config,
+  DeveloperError,
+  logger,
+  requestTls,
+  type HandlerContext,
+} from '@leyyo/core';
 import { caller, CallerSettings } from '@leyyo/caller';
-import { CredentialsInvalidError, type AuthScheme } from '@leyyo/security';
+import {
+  CredentialsInvalidError,
+  PlainTextCredentialsError,
+  type AuthScheme,
+} from '@leyyo/security';
 import { BasicAuthConfig } from './config/basic-auth.config.ts';
 
 /** Who a user and a password belong to, as the verifier of the application answers. */
@@ -25,14 +38,22 @@ export interface BasicAuth {
   /**
    * The `basic` scheme with the verifier of the application, for `.security({ schemes: { basic:
    * basicAuth.scheme(...) } })` of the security provider. A wrong or malformed credential fails
-   * with `CredentialsInvalidError` (401); the password is never kept or logged.
+   * with `CredentialsInvalidError` (401); the password is never kept or logged. Credentials that
+   * came over plain HTTP (`requestTls` of `@leyyo/core`, a trusted proxy's scheme included) are
+   * refused before they are checked, with `PlainTextCredentialsError` (403), unless
+   * `plainTextReason` is set or the process runs on a developer machine (`IS_LOCAL`), where one
+   * warning is written instead (security-7).
    * @throws {DeveloperError} `leyyo.security.basic.no-verifier` without a verifier.
    */
   scheme(verify: BasicVerifier): AuthScheme;
 }
 
+const log = logger.named('leyyo.security.BasicAuth');
+
 class BasicAuthImpl implements BasicAuth {
   readonly settings = new CallerSettings(BasicAuthConfig);
+  /** Whether the warning of credentials in plain text was written (once per process). */
+  private _isPlainTextWarned = false;
 
   scheme(verify: BasicVerifier): AuthScheme {
     if (typeof verify !== 'function') {
@@ -71,11 +92,39 @@ class BasicAuthImpl implements BasicAuth {
       : undefined;
   }
 
+  /**
+   * Refuses credentials that came over plain HTTP: Basic sends the password readable, so only TLS
+   * keeps it from anyone on the way (RFC 7617 4). An unknown scheme (a transport that cannot tell)
+   * passes.
+   * @see RFC 7617 4
+   */
+  private _checkTransport(ctx: HandlerContext): void {
+    const request = ctx.find(CALL_REQUEST);
+    if (request === undefined || requestTls.of(request) !== false) {
+      return;
+    }
+    const reason = this.settings.current?.plainTextReason?.trim();
+    const isLocal = config.isLoaded && config.get(CommonConfig).isLocal;
+    if (reason === undefined || reason === '') {
+      if (!isLocal) {
+        throw new PlainTextCredentialsError({ scheme: 'basic' });
+      }
+    }
+    if (!this._isPlainTextWarned) {
+      this._isPlainTextWarned = true;
+      log.warn('basic credentials came over plain HTTP', {
+        reason: reason === undefined || reason === '' ? 'a developer machine (IS_LOCAL)' : reason,
+        fix: 'Serve the API over HTTPS, or behind a trusted proxy that states the scheme (X-Forwarded-Proto, @leyyo/caller-ip).',
+      });
+    }
+  }
+
   private async _verify(
     credential: string,
     ctx: HandlerContext,
     verify: BasicVerifier,
   ): Promise<void> {
+    this._checkTransport(ctx);
     const decoded = Buffer.from(credential, 'base64').toString('utf8');
     const colon = decoded.indexOf(':');
     if (colon <= 0) {

@@ -12,6 +12,7 @@
     "DelegationDeniedError": "Acting on behalf of another is not allowed",
     "FieldAccessDeniedError": "Not allowed to change {{fields}}",
     "GateClosedError": "The gate {{gate}} is closed",
+    "PlainTextCredentialsError": "The {{scheme}} credentials came over plain HTTP; send them over HTTPS",
     "MachineTokenDeniedError": "A signed-in user is needed",
     "MultipleCredentialsError": "Send the credentials of one scheme only",
     "PolicyDeniedError": "Not allowed to {{action}}",
