@@ -25,6 +25,7 @@ export {
   Policy,
   policy,
   type PolicyEngine,
+  type PolicyRecord,
   type AuthorizeOptions,
   type PolicySubject,
   type PolicyView,

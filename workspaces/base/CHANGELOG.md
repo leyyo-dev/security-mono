@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.45 (2026-12-17)
+
+Record and field rules on interface DTOs: @Policy by FQN (security-185, security-186)
+
 ## 2.0.44 (2026-12-17)
 
 Refuse credentials sent in plain text (PlainTextCredentialsError)

@@ -390,6 +390,46 @@ pages, which a filter after the read never sees; security-t82, security-t83). It
 don't count (`more` of the handler is kept; otherwise it is read from `offset`, the records read
 and `total`). Where an exact `total` is needed, filter in the query with `@AuthorizeQuery`.
 
+## Interface DTOs
+
+A DTO written as an interface or a type alias (a shape: `leyyo gen` writes its record into
+`src/assets/leyyo/types.json`) has no class in source; `@leyyo/core` makes one at its first use.
+Field rules and policies reach it as they reach a class.
+
+Field rules go into `defineShape`, keyed by the fields of the interface; a field the caller may
+not see is left out of the answer, at the top level of the output and nested in another shape or
+in a class DTO (security-t256, security-t257):
+
+```ts
+defineShape<OrderDto>('velo.OrderDto', {
+  cost: [CanView({ role: ['buyer'] })],
+  note: [DenyView({ group: ['contractors'] })],
+});
+```
+
+A policy names the shape by its FQN. The FQN is matched when the shape's class is made, never at
+the decoration, so the policy may load before `defineShape` and before the shape's first use:
+
+```ts
+@Policy('velo.OrderDto')
+class OrderDtoPolicy {
+  @Allow('read')
+  buyer(order: OrderDto, subject: PolicySubject): boolean {
+    return order.buyerId === subject.userId;
+  }
+}
+```
+
+A handler returns plain objects for an interface output, so `@Authorize` checks a plain record as
+the record its output type names: `@Output('velo.OrderDto')`, `'velo.OrderDto[]'`,
+`'velo.OrderDto | undefined'`, a generic answer such as `'velo.Page<velo.OrderDto>'`, or, without
+`@Output`, the handler's signature in `types.json` (security-t258, security-t261). An instance of a
+class is still checked by its own class. Where the output type names no record with a policy
+(`'object'`), name it: `@Authorize('read', { record: 'velo.OrderDto' })`; in code,
+`policy.for<OrderDto>('velo.OrderDto').can('read', row)`. An FQN that no class and no record of
+`types.json` has is a `DeveloperError` (`leyyo.security.policy.unknown-record`) on the check; a
+plain record whose output names no policy stays `leyyo.security.policy.missing` (security-t260).
+
 ## Record markers
 
 Metadata of record classes, for the record checks and list filters a product provides (see

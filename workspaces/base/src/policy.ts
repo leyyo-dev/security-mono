@@ -2,20 +2,29 @@ import {
   builtin,
   callScope,
   catalog,
+  classOfNode,
   container as globalContainer,
   defineCheck,
   defineInterceptor,
   DeveloperError,
+  findByFqn,
+  isValidFqn,
   logger,
   nameOf,
+  Output,
+  parseType,
   registry,
   lifecycleExtensions,
   setupError,
+  toNode,
+  typeRecords,
   type AnyClass,
   type Container,
   type DecoratorDef,
   type DecoratorEntry,
   type HandlerContext,
+  type TypeInput,
+  type TypeNode,
 } from '@leyyo/core';
 import { securityMiddleware } from './stereotypes.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
@@ -45,6 +54,10 @@ import { SUBJECT, subjectLoad } from './subject-load.ts';
  *
  * A deny that matches always wins; otherwise one matching allow is enough; without one the
  * action is denied.
+ *
+ * A DTO written as an interface (a shape: its record is in `types.json`) has no class in source,
+ * so its policy names it by its FQN: `@Policy('velo.OrderDto')`. The class leyyo makes for the
+ * shape at its first use is matched then; `@Authorize` finds it by the handler's output type.
  */
 
 /**
@@ -78,12 +91,21 @@ export interface PolicyView<R> {
  * the global one by default.
  */
 export interface PolicyEngine extends PolicyView<object> {
-  for<R>(recordClass: abstract new (...args: never[]) => R): PolicyView<R>;
   /**
-   * The policy class of a record class: its own, or the nearest parent record class's.
-   * @throws {DeveloperError} `leyyo.core.policy.missing`.
+   * The rules for records of the class, also for plain objects of its shape (e.g. rows of a
+   * query): `policy.for(Order).can('read', row)`. An interface DTO (a shape) is named by its FQN:
+   * `policy.for<OrderDto>('velo.OrderDto')`, resolved at each check.
+   * @throws {DeveloperError} `leyyo.security.policy.unknown-record` (on a check) when no class
+   * or record of `types.json` has the FQN.
    */
-  policyOf(recordClass: AnyClass): AnyClass;
+  for<R>(recordClass: (abstract new (...args: never[]) => R) | string): PolicyView<R>;
+  /**
+   * The policy class of a record class (or of the class or shape with the FQN): its own, or the
+   * nearest parent record class's.
+   * @throws {DeveloperError} `leyyo.security.policy.missing`,
+   * `leyyo.security.policy.unknown-record`.
+   */
+  policyOf(recordClass: AnyClass | string): AnyClass;
   /**
    * Checks at start that every `@Authorize` is on a route that only reads: an HTTP `GET`, or a
    * GraphQL query, field or subscription (a lifecycle extension calls it). `@Authorize` checks
@@ -96,8 +118,11 @@ export interface PolicyEngine extends PolicyView<object> {
   verify(container?: Container, classes?: readonly AnyClass[]): void;
 }
 
+/** What `@Policy` names: a record class, or the FQN of a class or of a shape. */
+export type PolicyRecord = AnyClass | string;
+
 const policyDef = builtin('leyyo.security.Policy', () =>
-  registry.define<AnyClass>({
+  registry.define<PolicyRecord>({
     fqn: 'leyyo.security.Policy',
     targets: ['class'],
     inherit: 'none',
@@ -105,13 +130,15 @@ const policyDef = builtin('leyyo.security.Policy', () =>
     category: 'policy',
     tags: ['security'],
     validate: (record) => {
-      if (typeof (record as unknown) !== 'function') {
+      const value: unknown = record;
+      if (typeof value !== 'function' && !(typeof value === 'string' && isValidFqn(value))) {
         throw new DeveloperError(
           'leyyo.security.policy.no-record',
-          '@Policy needs a record class',
+          '@Policy needs a record class or the FQN of one',
           {
-            hint: 'A policy is found by the class of the record it checks, so @Policy names that class.',
-            fix: 'Pass the record class: @Policy(Order) class OrderPolicy { ... }',
+            given: typeof value === 'string' ? value : typeof value,
+            hint: 'A policy is found by the class of the record it checks, so @Policy names that class; an interface DTO (a shape) has none in source and is named by its FQN.',
+            fix: "Pass the record class, @Policy(Order) class OrderPolicy { ... }, or the FQN of an interface DTO: @Policy('velo.OrderDto').",
           },
         );
       }
@@ -121,32 +148,107 @@ const policyDef = builtin('leyyo.security.Policy', () =>
 
 /**
  * Marks the class as the policy of a record class; it is injectable, so rules can use services.
- * A policy also covers subclasses of its record class that have no policy of their own.
+ * A policy also covers subclasses of its record class that have no policy of their own. An
+ * interface DTO (a shape of `types.json`) is named by its FQN, `@Policy('velo.OrderDto')`: its
+ * class is made at its first use, so the FQN is matched then, never at the decoration.
  */
-export const Policy = policyDef.factory((record: AnyClass) => policyDef.decorate(record));
+export const Policy = policyDef.factory((record: PolicyRecord) => policyDef.decorate(record));
 
 /** The policy class of each record class, kept as `@Policy` is applied (also later, lazily). */
 const policies = new Map<AnyClass, AnyClass>();
+/** The policies named by an FQN whose class was not made yet (a shape before its first use). */
+const pendingPolicies = new Map<string, AnyClass>();
+
+function duplicatePolicy(record: string, known: AnyClass, owner: AnyClass): DeveloperError {
+  return setupError('leyyo.security.policy.duplicate', `${record} has more than one policy`, {
+    record,
+    policies: [nameOf(known), nameOf(owner)],
+    hint: 'The engine finds the one policy of a record class; two would leave it unclear whose rules apply.',
+    fix: `Merge the rules of ${nameOf(owner)} into ${nameOf(known)}, or point one of them at a subclass of ${record}.`,
+  });
+}
+
+/** Keeps the policy of a record class; a second, other one is refused. */
+function keepPolicy(record: AnyClass, owner: AnyClass): void {
+  const known = policies.get(record);
+  if (known !== undefined && known !== owner) {
+    throw duplicatePolicy(nameOf(record), known, owner);
+  }
+  policies.set(record, owner);
+}
+
 registry.onApply(policyDef, ({ entry, owner }) => {
   if (owner === undefined) {
     return;
   }
   const record = entry.options;
-  const known = policies.get(record);
+  if (typeof record !== 'string') {
+    keepPolicy(record, owner);
+    return;
+  }
+  const known = pendingPolicies.get(record);
   if (known !== undefined && known !== owner) {
-    throw setupError(
-      'leyyo.security.policy.duplicate',
-      `${nameOf(record)} has more than one policy`,
+    throw duplicatePolicy(record, known, owner);
+  }
+  pendingPolicies.set(record, owner);
+  settlePolicies();
+});
+
+/**
+ * Moves the policies named by an FQN to their class once it exists: a class with the FQN, or the
+ * class leyyo made for the shape at its first use. Never makes a shape itself, so a policy loaded
+ * before `defineShape` of its shape does not freeze the shape's rules.
+ */
+function settlePolicies(): void {
+  for (const [fqn, owner] of pendingPolicies) {
+    const target = findByFqn(fqn);
+    if (typeof target === 'function') {
+      pendingPolicies.delete(fqn);
+      keepPolicy(target as AnyClass, owner);
+    }
+  }
+}
+
+/** The policy class of a record class: its own, or the nearest parent record class's. */
+function findPolicy(recordClass: AnyClass): AnyClass | undefined {
+  if (pendingPolicies.size > 0) {
+    settlePolicies();
+  }
+  for (let cls: unknown = recordClass; typeof cls === 'function';) {
+    const policyClass = policies.get(cls as AnyClass);
+    if (policyClass !== undefined) {
+      return policyClass;
+    }
+    cls = Object.getPrototypeOf(cls);
+  }
+  return undefined;
+}
+
+/** The class of a type node that names one: a class with the FQN, or the class of the shape. */
+function classOfName(node: TypeNode): AnyClass | undefined {
+  return node.kind === 'ref' ? classOfNode(node) : undefined;
+}
+
+/**
+ * The class of a record named by its FQN: a class with the FQN, or the class of the shape (made
+ * now when it is used first).
+ * @throws {DeveloperError} `leyyo.security.policy.unknown-record`.
+ */
+function recordClassOfFqn(fqn: string): AnyClass {
+  const cls = isValidFqn(fqn) ? classOfName(parseType(fqn)) : undefined;
+  if (cls === undefined) {
+    throw new DeveloperError(
+      'leyyo.security.policy.unknown-record',
+      `No class or interface DTO has the FQN ${fqn}`,
       {
-        record: nameOf(record),
-        policies: [nameOf(known), nameOf(owner)],
-        hint: 'The engine finds the one policy of a record class; two would leave it unclear whose rules apply.',
-        fix: `Merge the rules of ${nameOf(owner)} into ${nameOf(known)}, or point one of them at a subclass of ${nameOf(record)}.`,
+        record: fqn,
+        hint: 'A record named by its FQN is a class with that FQN or an interface DTO whose record is in types.json (written by leyyo gen).',
+        fix: `Check the spelling of ${fqn}; for an interface DTO run leyyo gen so types.json has its record.`,
       },
     );
   }
-  policies.set(record, owner);
-});
+  return cls;
+}
 
 function ruleDef(name: 'Allow' | 'Deny'): DecoratorDef<readonly string[]> {
   return builtin(`leyyo.security.${name}`, () =>
@@ -220,39 +322,37 @@ class PolicyEngineImpl implements PolicyEngine {
     return this._filter(records, (r) => this.can(action, r, subject));
   }
 
-  /**
-   * The rules for records of the class, also for plain objects of its shape (e.g. rows of a
-   * query): `policy.for(Order).can('read', row)`.
-   */
-  for<R>(recordClass: abstract new (...args: never[]) => R): PolicyView<R> {
+  for<R>(recordClass: (abstract new (...args: never[]) => R) | string): PolicyView<R> {
+    // An FQN is resolved at each check: its shape may be made after this view.
+    const classOf = (): AnyClass =>
+      typeof recordClass === 'string' ? recordClassOfFqn(recordClass) : recordClass;
     return {
-      can: (action, record, subject) => this._can(recordClass, action, record, subject),
-      authorize: (action, record, subject) => this._authorize(recordClass, action, record, subject),
+      can: (action, record, subject) => this._can(classOf(), action, record, subject),
+      authorize: (action, record, subject) => this._authorize(classOf(), action, record, subject),
       filter: (action, records, subject) =>
-        this._filter(records, (r) => this._can(recordClass, action, r, subject)),
+        this._filter(records, (r) => this._can(classOf(), action, r, subject)),
     };
   }
 
   /**
    * The policy class of a record class: its own, or the nearest parent record class's. Read on
    * every call, so a policy loaded later (a subclass's) is seen at once.
-   * @throws {DeveloperError} `leyyo.core.policy.missing`.
+   * @throws {DeveloperError} `leyyo.security.policy.missing`,
+   * `leyyo.security.policy.unknown-record`.
    */
-  policyOf(recordClass: AnyClass): AnyClass {
-    for (let cls: unknown = recordClass; typeof cls === 'function';) {
-      const policyClass = policies.get(cls as AnyClass);
-      if (policyClass !== undefined) {
-        return policyClass;
-      }
-      cls = Object.getPrototypeOf(cls);
+  policyOf(recordClass: AnyClass | string): AnyClass {
+    const cls = typeof recordClass === 'string' ? recordClassOfFqn(recordClass) : recordClass;
+    const policyClass = findPolicy(cls);
+    if (policyClass !== undefined) {
+      return policyClass;
     }
     throw new DeveloperError(
       'leyyo.security.policy.missing',
-      `${nameOf(recordClass)} has no policy; plain objects need policy.for(RecordClass)`,
+      `${nameOf(cls)} has no policy; plain objects need policy.for(RecordClass)`,
       {
-        record: nameOf(recordClass),
-        hint: 'The engine finds a policy by the class of the record (or a parent class); plain objects have none.',
-        fix: `Define @Policy(${nameOf(recordClass)}) class ...Policy { @Allow('read') ... }; for plain rows use policy.for(RecordClass).can(...) or @Authorize(action, { record: RecordClass }).`,
+        record: nameOf(cls),
+        hint: "The engine finds a policy by the class of the record (or a parent class); a plain object has none, and @Authorize reads it from the handler's output type only when that type names a class or an interface DTO with a policy.",
+        fix: `Define @Policy(${nameOf(cls)}) class ...Policy { @Allow('read') ... } (an interface DTO by its FQN: @Policy('velo.OrderDto')); for plain rows use policy.for(RecordClass).can(...) or @Authorize(action, { record: RecordClass }).`,
       },
     );
   }
@@ -499,8 +599,11 @@ export interface AuthorizeOptions {
    * 403 when one of them is denied.
    */
   readonly list?: 'filter' | 'deny';
-  /** The record class, when the handler returns plain objects. */
-  readonly record?: AnyClass;
+  /**
+   * The record class (or the FQN of a class or of an interface DTO), when the handler returns
+   * plain objects and its output type names no record with a policy.
+   */
+  readonly record?: PolicyRecord;
 }
 
 interface AuthorizeSpec extends AuthorizeOptions {
@@ -551,6 +654,106 @@ async function authorizeList(
   return [...records];
 }
 
+/** The output type of each handler that `@Authorize` read, by host class and method. */
+const outputNodes = new WeakMap<AnyClass, Map<string, TypeNode | null>>();
+
+/**
+ * The output type of a handler: its `@Output`, or the signature `leyyo gen` recorded in
+ * `types.json`. Read once per handler; `null` when it has none.
+ */
+function outputNodeOf(host: AnyClass, member: string): TypeNode | null {
+  let byMember = outputNodes.get(host);
+  if (byMember === undefined) {
+    byMember = new Map();
+    outputNodes.set(host, byMember);
+  }
+  let node = byMember.get(member);
+  if (node === undefined) {
+    const declared = registry.decoratorsOf(host, { member, def: registry.get(Output) })[0];
+    const type =
+      (declared?.options as { readonly type?: TypeInput } | undefined)?.type ??
+      typeRecords.signatureOf(host, member)?.output;
+    // The handler compiled this type before it ran, so it parses.
+    node = type === undefined ? null : toNode(type);
+    byMember.set(member, node);
+  }
+  return node;
+}
+
+/**
+ * The record class with a policy that a type names: the type itself (a class, an interface DTO),
+ * the item of a list (`Order[]`, `Array<Order>`), the one member of an optional type
+ * (`Order | undefined`), or a type argument of a generic answer (`Page<OrderDto>`).
+ */
+function policyRecordOfNode(node: TypeNode, depth = 0): AnyClass | undefined {
+  if (depth > 8) {
+    return undefined;
+  }
+  switch (node.kind) {
+    case 'ref': {
+      const cls = classOfName(node);
+      if (cls !== undefined && findPolicy(cls) !== undefined) {
+        return cls;
+      }
+      for (const arg of node.args) {
+        const found = policyRecordOfNode(arg, depth + 1);
+        if (found !== undefined) {
+          return found;
+        }
+      }
+      return undefined;
+    }
+    case 'array':
+      return policyRecordOfNode(node.item, depth + 1);
+    case 'union': {
+      const members = node.items.filter(
+        (i) =>
+          !(i.kind === 'literal' && i.value === null) &&
+          !(i.kind === 'ref' && ['undefined', 'null', 'void'].includes(i.name)),
+      );
+      return members.length === 1 && members[0] !== undefined
+        ? policyRecordOfNode(members[0], depth + 1)
+        : undefined;
+    }
+    case 'literal':
+    case 'tuple':
+    case 'intersection':
+      return undefined;
+  }
+}
+
+/** Whether the record is a plain object (a row, an interface DTO), not an instance of a class. */
+function isPlain(record: object): boolean {
+  const proto = Object.getPrototypeOf(record) as object | null;
+  return proto === null || proto === Object.prototype;
+}
+
+/**
+ * The policies `@Authorize` checks a handler's result with: the record class given, else the
+ * class of each record; a plain record (an interface DTO has no class in source) is checked as
+ * the record of the handler's output type, when that type names one with a policy.
+ */
+function authorizeViewOf(ctx: HandlerContext, spec: AuthorizeSpec): PolicyView<object> {
+  if (spec.record !== undefined) {
+    return policy.for(spec.record);
+  }
+  const node = outputNodeOf(ctx.host, ctx.member);
+  const output = node === null ? undefined : policyRecordOfNode(node);
+  if (output === undefined) {
+    return policy;
+  }
+  const typed = policy.for(output);
+  const viewOf = (record: object): PolicyView<object> => (isPlain(record) ? typed : policy);
+  return {
+    can: (action, record, subject) => viewOf(record).can(action, record, subject),
+    authorize: (action, record, subject) => viewOf(record).authorize(action, record, subject),
+    filter: async (action, records, subject) => {
+      const allowed = await Promise.all(records.map((r) => viewOf(r).can(action, r, subject)));
+      return records.filter((_r, index) => allowed[index] === true);
+    },
+  };
+}
+
 const authorizeDef = builtin('leyyo.security.Authorize', () =>
   securityMiddleware(
     defineInterceptor<AuthorizeSpec>({
@@ -566,7 +769,18 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
             '@Authorize needs an action',
             {
               hint: "@Authorize checks the handler's result for one action of the record's policy.",
-              fix: "Name the action: @Authorize('read'), or @Authorize('read', { record: Order }) for plain objects.",
+              fix: "Name the action: @Authorize('read'), or @Authorize('read', { record: Order }) for plain objects whose output type names no record.",
+            },
+          );
+        }
+        if (typeof spec.record === 'string' && !isValidFqn(spec.record)) {
+          throw new DeveloperError(
+            'leyyo.security.policy.no-record',
+            `@Authorize names the record ${spec.record}, which is no FQN`,
+            {
+              given: spec.record,
+              hint: 'The record of @Authorize is a class, or the FQN of a class or of an interface DTO.',
+              fix: "Name the record by its class, { record: Order }, or by its FQN: { record: 'velo.OrderDto' }.",
             },
           );
         }
@@ -577,8 +791,7 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
           return result;
         }
         // The engine refuses values that are not objects.
-        const view: PolicyView<object> =
-          spec.record === undefined ? policy : policy.for(spec.record);
+        const view = authorizeViewOf(ctx, spec);
         const subject = ctx.find(SUBJECT);
         if (Array.isArray(result)) {
           return authorizeList(view, spec, result as unknown[] as object[], subject);
@@ -612,7 +825,9 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
  * `@AuthorizeQuery`. Only on routes that read (an HTTP `GET`, a GraphQL query, field or
  * subscription): the handler runs before the check, so on a route that writes the start fails;
  * check the record before the handler there with `@AuthorizeRecord`. Needs the subject
- * (`@LoadSubject`).
+ * (`@LoadSubject`). A record is checked by its class; a plain object (an interface DTO, a row) by
+ * the record its output type names (`@Output('velo.OrderDto[]')`, `Page<OrderDto>`, or the
+ * signature in `types.json`), or by `record` of the options.
  */
 export const Authorize = authorizeDef.factory((action: string, options: AuthorizeOptions = {}) =>
   authorizeDef.decorate({ ...options, action }),
