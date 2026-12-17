@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.46 (2026-12-17)
+
+Check at start that @Policy('fqn') names a record (security-262)
+
 ## 2.0.45 (2026-12-17)
 
 Record and field rules on interface DTOs: @Policy by FQN (security-185, security-186)

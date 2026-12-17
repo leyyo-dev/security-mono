@@ -429,6 +429,8 @@ class is still checked by its own class. Where the output type names no record w
 `policy.for<OrderDto>('velo.OrderDto').can('read', row)`. An FQN that no class and no record of
 `types.json` has is a `DeveloperError` (`leyyo.security.policy.unknown-record`) on the check; a
 plain record whose output names no policy stays `leyyo.security.policy.missing` (security-t260).
+The FQN of a `@Policy('velo.OrderDto')` is checked at start already (`policy.verify`, also for a
+unit loaded later), so a typo fails the start, naming the policy (security-t264).
 
 ## Record markers
 

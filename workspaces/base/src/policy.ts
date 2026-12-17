@@ -112,8 +112,11 @@ export interface PolicyEngine extends PolicyView<object> {
    * the handler's result, so on a route that writes the write would commit before the 403; an
    * endpoint that says nothing about it (WebSocket, gRPC, events, ...) counts as a write.
    * Checks the classes of the container, or every class of the registry without one; with
-   * `classes`, those only (a unit loaded after the start, `catalog.onLoaded`).
-   * @throws {DeveloperError} `leyyo.security.policy.authorize-write`.
+   * `classes`, those only (a unit loaded after the start, `catalog.onLoaded`). Checks too that
+   * every `@Policy('fqn')` of the registry (or of `classes`) names a class or a record of
+   * `types.json`.
+   * @throws {DeveloperError} `leyyo.security.policy.authorize-write`,
+   * `leyyo.security.policy.unknown-record`.
    */
   verify(container?: Container, classes?: readonly AnyClass[]): void;
 }
@@ -237,17 +240,31 @@ function classOfName(node: TypeNode): AnyClass | undefined {
 function recordClassOfFqn(fqn: string): AnyClass {
   const cls = isValidFqn(fqn) ? classOfName(parseType(fqn)) : undefined;
   if (cls === undefined) {
-    throw new DeveloperError(
-      'leyyo.security.policy.unknown-record',
-      `No class or interface DTO has the FQN ${fqn}`,
-      {
-        record: fqn,
-        hint: 'A record named by its FQN is a class with that FQN or an interface DTO whose record is in types.json (written by leyyo gen).',
-        fix: `Check the spelling of ${fqn}; for an interface DTO run leyyo gen so types.json has its record.`,
-      },
-    );
+    throw unknownRecord(fqn);
   }
   return cls;
+}
+
+/**
+ * Whether a record named by its FQN exists, without making its class: a class with the FQN, or a
+ * record of `types.json` (a shape, made at its first use).
+ */
+function hasRecord(fqn: string): boolean {
+  return typeof findByFqn(fqn) === 'function' || typeRecords.find(fqn) !== undefined;
+}
+
+/** No class or interface DTO has the FQN a policy or a check names. */
+function unknownRecord(fqn: string, policyClass?: AnyClass): DeveloperError {
+  return new DeveloperError(
+    'leyyo.security.policy.unknown-record',
+    `No class or interface DTO has the FQN ${fqn}`,
+    {
+      record: fqn,
+      ...(policyClass === undefined ? {} : { policy: nameOf(policyClass) }),
+      hint: 'A record named by its FQN is a class with that FQN or an interface DTO whose record is in types.json (written by leyyo gen).',
+      fix: `Check the spelling of ${fqn}; for an interface DTO run leyyo gen so types.json has its record.`,
+    },
+  );
 }
 
 function ruleDef(name: 'Allow' | 'Deny'): DecoratorDef<readonly string[]> {
@@ -374,6 +391,18 @@ class PolicyEngineImpl implements PolicyEngine {
           .find((e) => !this._isRead(e));
         if (write !== undefined) {
           throw this._authorizeOnWrite(cls, member, write);
+        }
+      }
+    }
+    // A record named by its FQN exists at start, so a typo fails here, not at the first check.
+    const policyClasses =
+      classes !== undefined
+        ? classes.filter((c) => registry.has(c, policyDef))
+        : registry.classesBy(policyDef);
+    for (const cls of policyClasses) {
+      for (const { options } of registry.decoratorsOf(cls, { def: policyDef })) {
+        if (typeof options === 'string' && !hasRecord(options)) {
+          throw unknownRecord(options, cls);
         }
       }
     }
