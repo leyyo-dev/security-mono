@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-18)
+
+security: claims mappers per identity provider, token grants, Passport-style sign-in, mcp context (security-5)
+
 ## 2.0.24 (2026-12-16)
 
 Security: api-key sources per scheme; schemes described to the API documents (security-6)

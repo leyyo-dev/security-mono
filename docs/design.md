@@ -175,3 +175,38 @@ finding). Test: security-t219.
 `isShown` hidden (`toErrorResult` of leyyo/core: the hidden name and message, no params), so they
 reach no client; moved to `$sensitive` they would leave the log too, where the operator needs the
 address of the key set that failed. Decided by the user on Claude's recommendation.
+
+## Federated sign-in and the grants of a token (security-5, 2026-12-18)
+
+Layers 3 and 4 of a call's security (the IAM notes of 2026-11-09): federated sign-in, and the
+grants an identity provider embeds in its tokens, handed to the IAM. Sign-in pages are not Leyyo's
+business; only the server side is built.
+
+- **Passport strategies, not Passport.** `@leyyo/security-passport` runs a strategy the way
+  `passport.authenticate` does (a copy of it with `success`, `fail`, `redirect`, `pass`, `error`)
+  on an Express-like request made from `HTTP_REQUEST`, so every Passport strategy works on every
+  server provider, Fastify, Koa, Hono and the function platforms included. Passport core, its
+  `req.login` and `serializeUser` are not used: the application turns `FEDERATED_IDENTITY` into
+  its own session or token. The package has no runtime dependency on Passport; a strategy is any
+  object with `authenticate`.
+- **The state in a cookie, not a session store.** A strategy's `req.session` (the `state`, the
+  PKCE verifier, the nonce) is read from and written to one cookie, encrypted with A256GCM under a
+  key of `SECURITY_PASSPORT_SECRET` (`dir` JWE of jose): no store to run and share, any instance
+  takes the callback, and the client can neither read nor change it. `HttpOnly`, `SameSite=Lax`
+  (the callback is a top-level `GET`; `none` for a `form_post`, always `Secure`), `Secure` but on
+  a local run, 10 minutes. A cookie that does not decrypt or expired reads as no state, so the
+  strategy refuses the callback itself (`state` mismatch). The cookie is deleted once the strategy
+  emptied its session.
+- **Errors.** `fail` and the identity provider's refusals (`AuthorizationError`, `TokenError` of
+  `passport-oauth2`) are `SignInFailedError` (401); any other error, and a step longer than
+  `SECURITY_PASSPORT_TIMEOUT_MS`, is `SignInUnavailableError` (502): the provider failed, not the
+  user.
+- **Claims mappers read; the IAM decides.** The JWT default never turns token claims into
+  `PERMISSIONS`, `ROLES` or `GROUPS` (decided 2026-11-11). `claimsMappers` read Keycloak, Auth0,
+  Entra ID or any claims (`paths`) into `IssuerGrants` (`{ issuer, permissions, roles, groups }`),
+  chosen by `iss` (`.security({ claimsMappers })`, or an override of `claimsMapper(issuer)`), and
+  `tokenGrants.of(ctx)` gives them to the provider's `loadPermissions`. They are read from
+  `AUTH_CLAIMS` when asked, once per set of claims (a `WeakMap`), so a renewed token is read
+  again and nothing new has to cross to an isolated worker (its grants are carried already).
+  Keycloak's client roles are named `<client>:<role>` but those of `ownClient`, so two clients'
+  roles never mix; an Entra ID token with a groups overage is a developer error, never "no groups".

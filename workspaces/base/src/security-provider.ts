@@ -11,6 +11,7 @@ import {
 } from '@leyyo/core';
 import { SecurityConfig } from './config/security.config.ts';
 import type { AuthScheme } from './auth-schemes.ts';
+import type { ClaimsMapper } from './claims-mappers.ts';
 import type { FacetQuestion } from './facet-resolution.ts';
 import type { GateCheck } from './gates.ts';
 import type { PermissionScope } from './permission-evaluation.ts';
@@ -29,6 +30,13 @@ export interface SecurityOptions {
    * scheme of the application), by name. A name the provider has already is a `DeveloperError`.
    */
   readonly schemes?: Readonly<Record<string, AuthScheme>>;
+  /**
+   * The claims mapper of each identity provider whose tokens carry grants, by issuer (`iss`):
+   * `{ 'https://id.acme.example/realms/acme': claimsMappers.keycloak() }`. Read by
+   * `tokenGrants.of(ctx)`; nothing is written to `PERMISSIONS`, `ROLES` or `GROUPS` unless
+   * `loadPermissions` hands them over.
+   */
+  readonly claimsMappers?: Readonly<Record<string, ClaimsMapper>>;
 }
 
 /** The options a security setup collects, by setup method. */
@@ -81,6 +89,7 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
   /** The schemes of a bare `@Authenticate()`. */
   readonly defaultSchemes: readonly string[];
   private readonly _added: Readonly<Record<string, AuthScheme>>;
+  private readonly _claimsMappers: ReadonlyMap<string, ClaimsMapper>;
   private _schemes: ReadonlyMap<string, AuthScheme> | undefined;
 
   /** Takes the technology, the name and the options every security provider shares. */
@@ -88,6 +97,7 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
     super(tech, name);
     this.defaultSchemes = Object.freeze([...(options.defaultSchemes ?? DEFAULT_SCHEMES)]);
     this._added = { ...options.schemes };
+    this._claimsMappers = new Map(Object.entries(options.claimsMappers ?? {}));
   }
 
   /**
@@ -121,6 +131,15 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
   /** The provider's own schemes, by name (`{ jwt: ... }`); none by default. */
   schemes(): Readonly<Record<string, AuthScheme>> {
     return {};
+  }
+
+  /**
+   * The claims mapper of the tokens of an issuer (`tokenGrants.of`): the one of
+   * `.security({ claimsMappers })` by default. A product's provider overrides it to know its
+   * identity provider without a setting.
+   */
+  claimsMapper(issuer: string): ClaimsMapper | undefined {
+    return this._claimsMappers.get(issuer);
   }
 
   /**

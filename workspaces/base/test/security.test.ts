@@ -6,6 +6,8 @@ import {
   AUTH_CLAIMS,
   compileHandler,
   Container,
+  defineEndpoint,
+  defineHost,
   Output,
   PipelineSettings,
   registry,
@@ -213,5 +215,39 @@ describe('contexts', () => {
     assert.ok(
       (registry.get(Authenticate) as { contexts?: readonly string[] }).contexts?.includes('mqtt'),
     );
+  });
+
+  test('[security-t265] the security checks sit on a tool class of an MCP server (context mcp)', async () => {
+    // @leyyo/llm-mcp defines the context itself; defining it again changes nothing.
+    registry.defineContext('mcp');
+    const hostDef = defineHost({ fqn: 'security-test.McpTools', context: 'mcp' });
+    const toolDef = defineEndpoint({ fqn: 'security-test.McpTool', context: 'mcp' });
+    const McpTools = hostDef.factory(() => hostDef.decorate());
+    const Tool = toolDef.factory(() => toolDef.decorate());
+
+    @McpTools()
+    @Authenticate()
+    @LoadPermissions()
+    class OrderTools {
+      @Tool()
+      @HasRole('agent')
+      @Output('string')
+      cancel(): string {
+        return 'cancelled';
+      }
+    }
+
+    assert.ok(
+      (registry.get(Authenticate) as { contexts?: readonly string[] }).contexts?.includes('mcp'),
+    );
+    const token = { sub: 'u1' };
+    testMatch.like(await invokeHandler(OrderTools, 'cancel', { token, roles: ['agent'] }), {
+      ok: true,
+      body: 'cancelled',
+    });
+    testMatch.like(await invokeHandler(OrderTools, 'cancel', { token, roles: ['viewer'] }), {
+      status: 403,
+    });
+    testMatch.like(await invokeHandler(OrderTools, 'cancel', {}), { status: 401 });
   });
 });

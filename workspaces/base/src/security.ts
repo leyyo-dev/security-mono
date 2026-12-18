@@ -39,12 +39,16 @@ import { permissionLoad } from './permission-load.ts';
 // context (leyyo/mqtt-mono). Newer @leyyo/core lists it among its built-in contexts; adding it again
 // changes nothing, and an older core needs it before the middleware below names it.
 registry.defineContext('mqtt');
+// The tools of an MCP server (`@leyyo/llm-mcp` of leyyo/llm-mono) run in an `mcp` context: an
+// agent calls them with the credentials of its user. That package defines the context too; who
+// loads first does not matter, a second definition changes nothing.
+registry.defineContext('mcp');
 
 /**
  * Contexts with a caller: incoming work that can carry credentials.
  * @internal
  */
-export const SECURED_CONTEXTS = ['http', 'graphql', 'ws', 'grpc', 'mqtt', 'event'];
+export const SECURED_CONTEXTS = ['http', 'graphql', 'ws', 'grpc', 'mqtt', 'mcp', 'event'];
 
 const UNAUTHENTICATED: CheckFailure = UnauthorizedError;
 /** @internal */

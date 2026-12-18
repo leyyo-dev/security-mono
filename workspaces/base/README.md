@@ -99,6 +99,10 @@ Each has its stereotype (`stereotypes` of leyyo/core): the middleware is `check:
 (`interceptor:security` for `@Authorize`, `enricher:security` for an enricher), a `@Policy` class
 is a `policy` (suffix `policy`, it wins over `service`), the field decorators are `access`.
 
+The security middleware runs in the contexts whose calls carry a caller: `http`, `graphql`, `ws`,
+`grpc`, `mqtt`, `mcp` (the tools of an MCP server, `@leyyo/llm-mcp`) and `event` (security-t113,
+security-t265).
+
 ## Security provider
 
 The `security` area of leyyo/core holds one provider (the leyyo `prv` rule), the object that
@@ -315,6 +319,52 @@ nested claims; a missing claim fails (`@DenyClaim` passes). Values are OR-ed, de
 `claimTexts.of(value)` reads the text values of a claim the way the checks do: a text alone or the
 texts of a list, empty texts and other types left out; schemes such as `@leyyo/security-jwt` use it
 for their own claims.
+
+## Grants in the token
+
+Some identity providers put the caller's grants into the token: Keycloak its realm and client
+roles (`realm_access`, `resource_access`), groups and the permissions of a requesting party token
+(`authorization.permissions`), Auth0 its RBAC `permissions`, Entra ID its app `roles` and
+`groups`. A claims mapper per issuer reads them into one neutral shape; nothing is written to
+`PERMISSIONS`, `ROLES` or `GROUPS` on its own (the token is not the IAM). The provider hands them
+over in `loadPermissions` when it trusts them, or merges them with its own:
+
+```ts
+import { claimsMappers, tokenGrants } from '@leyyo/security';
+
+class AcmeSecurityProvider extends JwtSecurityProvider {
+  // ... static create, constructor
+  override loadPermissions(ctx: HandlerContext): CallerGrants | false {
+    return tokenGrants.of(ctx) ?? false; // { issuer, permissions, roles, groups }
+  }
+}
+
+AcmeSecurityProvider.create()
+  .jwt({ issuers: [KEYCLOAK, AUTH0] })
+  .security({
+    claimsMappers: {
+      [KEYCLOAK]: claimsMappers.keycloak({ ownClient: 'orders' }),
+      [AUTH0]: claimsMappers.auth0({ rolesClaim: 'https://acme.example/roles' }),
+    },
+  })
+  .attach();
+```
+
+| Mapper                                  | Permissions                                     | Roles                                                                       | Groups                       |
+| --------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------- |
+| `keycloak(options)`                     | `authorization.permissions`: `<rsname>:<scope>` | `realm_access.roles`; `resource_access.<client>.roles` as `<client>:<role>` | `groups` (`groupsClaim`)     |
+| `auth0(options)`                        | `permissions` as they are (`read:orders`)       | the namespaced `rolesClaim` of an Action                                    | the namespaced `groupsClaim` |
+| `entra()`                               |                                                 | `roles` (app roles)                                                         | `groups` (object ids)        |
+| `paths({ permissions, roles, groups })` | the claims named, whole or as a dotted path     |                                                                             |                              |
+
+Keycloak options: `clients` (the clients read, all by default), `ownClient` (its roles keep their
+bare name), `clientRolesAs: 'permissions'`, `hasRealmRoles: false`, `groupsClaim`. An Entra ID
+token with too many groups (the overage claim `_claim_names`) is a `DeveloperError`
+(`leyyo.security.claims.groups-overage`), never a caller without groups: a deny rule on a group
+would let its members through (security-t269). A provider that knows its identity provider overrides
+`claimsMapper(issuer)` instead of the option. `tokenGrants.of(ctx)` is `undefined` without
+claims, an `iss` or a mapper of it, and is read again for a renewed token (security-t266 to
+security-t271).
 
 ## Token checks
 

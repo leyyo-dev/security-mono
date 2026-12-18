@@ -492,18 +492,61 @@ the hidden 500, the listener's message try fails, and the next use checks again.
 
 **security-u218** security-t214, security-t215, security-t216
 
-## Passport strategies and claims mappers (planned, todo [5])
+## Tools of an MCP server behind the same checks (2026-12-18)
 
-**Situation.** Federated sign-in needs Google, Microsoft or SAML strategies; Keycloak puts roles
-in `realm_access` / `resource_access`, Auth0 in `permissions`.
+**Situation.** An agent calls the tools of an MCP server with the credentials of its user; a tool
+that cancels an order needs the same authentication and role checks as the HTTP route that does.
 
-**In NestJS.** `@nestjs/passport` with more than 500 strategies is far ahead today; mapping each
-provider's claims is the team's code.
+**What Leyyo offers.** The security middleware takes part in the `mcp` context of
+`@leyyo/llm-mcp`: `@Authenticate`, `@LoadPermissions` and the rules sit on a tool class as on a
+controller.
 
-**What Leyyo plans.** Passport strategies by name for federated sign-in, and a claims mapper per
-identity provider that fills roles, permissions and groups for IAM.
+**security-u285** security-t265
 
-**security-u26**
+## Passport strategies and claims mappers (2026-12-18)
+
+**Situation.** Federated sign-in needs Google, Microsoft, GitHub or any OpenID Connect provider:
+the browser goes to the identity provider and comes back with a code, and the `state` and PKCE
+verifier of the start must be found at the callback, on whichever instance takes it. Keycloak
+puts the roles into `realm_access` / `resource_access`, Auth0 its permissions into `permissions`,
+Entra ID its app roles into `roles`; every team writes that reading again.
+
+**In NestJS.** `@nestjs/passport` runs the 500+ Passport strategies, with `express-session` (and a
+session store shared by the instances) for the state, on Express or Fastify only. Mapping each
+provider's claims into roles is the team's own code in its JWT strategy's `validate`.
+
+**What Leyyo offers.** `passportSignIn` of `@leyyo/security-passport` runs the same Passport
+strategies, by name, on the HTTP request of any Leyyo server provider, without Passport or a
+session store: the state a strategy keeps travels in one encrypted cookie (A256GCM). A refusal or
+a forged callback is `SignInFailedError` (401), an unreachable provider `SignInUnavailableError`
+(502); the identity lands in `FEDERATED_IDENTITY` for the application to turn into its own session.
+`claimsMappers.keycloak()`, `.auth0()`, `.entra()` and `.paths()` of `@leyyo/security` read the
+grants of each issuer into one shape; `tokenGrants.of(ctx)` hands them to `loadPermissions` only
+when the IAM trusts them.
+
+```ts
+passportSignIn.use('acme', new OAuth2Strategy({ ..., state: true, pkce: true }, verify));
+
+@Controller('/auth')
+class SignInController {
+  @Get('/acme') start(ctx: HandlerContext) { return passportSignIn.authenticate('acme', ctx); }
+  @Get('/acme/callback') async back(ctx: HandlerContext) {
+    const { user } = await passportSignIn.authenticate('acme', ctx);
+    // issue the application's own session or token
+  }
+}
+```
+
+**What it brings.**
+
+- Every Passport strategy, on every server provider, with no session middleware or store.
+- A state no other site and no other instance can forge or replay.
+- One reading of Keycloak, Auth0 and Entra ID grants; the token never becomes the IAM by accident.
+- A token with too many Entra ID groups fails loud instead of reading as "no groups".
+
+**security-u26** security-t266, security-t267, security-t268, security-t269, security-t270,
+security-t271, security-t272, security-t273, security-t274, security-t275, security-t276,
+security-t277, security-t278, security-t279, security-t280
 
 ## `@ApiKey` per route (planned, todo [6])
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.47 (2026-12-18)
+
+security: claims mappers per identity provider, token grants, Passport-style sign-in, mcp context (security-5)
+
 ## 2.0.46 (2026-12-17)
 
 Check at start that @Policy('fqn') names a record (security-262)

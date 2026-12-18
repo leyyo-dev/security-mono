@@ -1,0 +1,11 @@
+{
+  "leyyo.security.PassportSignInConfig": "2.0.0",
+  "leyyo.security.PassportSignInConfig.cookieName": "2.0.0",
+  "leyyo.security.PassportSignInConfig.cookiePath": "2.0.0",
+  "leyyo.security.PassportSignInConfig.cookieSameSite": "2.0.0",
+  "leyyo.security.PassportSignInConfig.secret": "2.0.0",
+  "leyyo.security.PassportSignInConfig.stateMaxAgeSeconds": "2.0.0",
+  "leyyo.security.PassportSignInConfig.timeoutMs": "2.0.0",
+  "leyyo.security.SignInFailedError": "2.0.0",
+  "leyyo.security.SignInUnavailableError": "2.0.0"
+}

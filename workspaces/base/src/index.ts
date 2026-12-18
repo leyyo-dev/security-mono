@@ -45,6 +45,15 @@ export {
 } from './subject-load.ts';
 export { PolicyDeniedError } from './errors/policy-denied.error.ts';
 export { claimTexts } from './claim-texts.ts';
+export {
+  claimsMappers,
+  type Auth0ClaimsOptions,
+  type ClaimPaths,
+  type ClaimsMapper,
+  type ClaimsMappers,
+  type KeycloakClaimsOptions,
+} from './claims-mappers.ts';
+export { tokenGrants, type IssuerGrants, type TokenGrants } from './token-grants.ts';
 export { FieldOperationItems, type FieldOperation } from './field-operation.ts';
 export {
   CanClear,

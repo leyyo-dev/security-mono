@@ -1,0 +1,6 @@
+{
+  "leyyo.security.error": {
+    "SignInFailedError": "Sign-in did not succeed; please try again",
+    "SignInUnavailableError": "Sign-in is not possible right now; please try again shortly"
+  }
+}
