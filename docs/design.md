@@ -226,8 +226,12 @@ same.
 - **What a signature is.** A route whose call is verified by a signature authenticates the sender
   of the call by that rule and has no user: nothing writes `AUTH_CLAIMS`, and nothing on the route
   reads them. `@Public()` says "no user is authenticated here"; it drops the security of the app
-  and the class, never a rule written on the method (`planMiddleware` of `@leyyo/core`), so the
-  signature is still checked.
+  and the class, never a rule written on the method (`planMiddleware` of `@leyyo/core`), nor a
+  rule tagged `secures-itself` of any level (`@leyyo/core` 2.0.277, 2026-12-24: before, a
+  method's `@Public()` dropped a self-securing rule of its class and left the route silently
+  open), so the signature is still checked. A self-securing rule on the class with `@Public()` on
+  a method starts and is checked without a user (security-t289); the peer floor of `@leyyo/core`
+  is `^2.0.277` for it.
 - **The marker.** `@leyyo/core` already has the notion: the tag `secures-itself` ("checks the
   caller without a security layer", `securityNeeds`, common-1378). The start check now leaves such
   a rule out, so `@Public()` + a self-securing rule starts, and so does the rule alone

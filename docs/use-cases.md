@@ -216,7 +216,8 @@ class VoucherController {
   (`leyyo.security.auth.no-authentication`): no rule silently checks an anonymous caller.
 - A route that takes a signed webhook has no user: `@Public()` next to `@VerifyWebhook` (a rule
   tagged `secures-itself`) starts on an application that authenticates every route, and the
-  signature is still checked (security-t286).
+  signature is still checked (security-t286). The rule on the controller stays under a method's
+  `@Public()` too: only the user is not asked for (security-t289).
 - The provider of a product overrides `hasPermission` (and `hasRole`, `hasGroup`); the endpoint
   rules and the field rules use the same decision.
 

@@ -299,7 +299,10 @@ const publicDef = builtin('leyyo.security.Public', () =>
 );
 /**
  * Opens an endpoint: on a method it drops the security middleware of the app and the class, on
- * a class that of the app. Security decorators written below it still apply.
+ * a class that of the app. Security decorators written below it still apply. It means "no user
+ * is needed", not "anyone may call": a rule tagged `secures-itself` (one that verifies the sender
+ * by a signature, as `@Signed` or `@VerifyWebhook`) is never dropped, whatever level it was put
+ * on (`@leyyo/core` 2.0.277 or later), so a route of a signed class stays signed.
  */
 export const Public = publicDef.factory(() => publicDef.decorate());
 

@@ -205,4 +205,52 @@ describe('a rule that secures its route by itself (secures-itself)', () => {
     assert.match(fix, /tags: \['security', 'secures-itself'\]/);
     assert.equal(late.unit.state, 'failed');
   });
+
+  test("[security-t289] a self-securing rule on the class stays under a method's @Public(): the start passes, the call is still checked by the rule, and no user is asked", async () => {
+    pipeline.use(registry.get(Authenticate));
+    const late = lateUnit('self-secured-test.SignedClass', (fqn) => {
+      @Fqn(fqn)
+      @Api()
+      @VerifySignature()
+      class SignedClassApi {
+        @Get('/hooks/opened')
+        @Public()
+        @Output('string')
+        opened(): string {
+          return 'opened';
+        }
+
+        @Get('/hooks/closed')
+        @Output('string')
+        closed(): string {
+          return 'closed';
+        }
+      }
+      return SignedClassApi;
+    });
+    await late.unit.load(options);
+    assert.equal(late.unit.state, 'ready');
+
+    const settings = new PipelineSettings().use(registry.get(Authenticate));
+    // @Public on the method drops the app's @Authenticate, never the rule of the class: a forged
+    // call and one without a signature are refused, a signed one runs with nobody authenticated.
+    for (const raw of [{ signature: 'forged' }, {}]) {
+      testMatch.like(await invokeHandler(late.cls(), 'opened', raw, settings), {
+        ok: false,
+        status: 401,
+      });
+    }
+    testMatch.same(verified, []);
+    testMatch.like(await invokeHandler(late.cls(), 'opened', { signature: 'good' }, settings), {
+      ok: true,
+      body: 'opened',
+    });
+    testMatch.same(verified, ['SignedClassApi.opened']);
+    // The control: without @Public() the route asks for the signature and a user.
+    testMatch.like(await invokeHandler(late.cls(), 'closed', { signature: 'good' }, settings), {
+      ok: false,
+      status: 401,
+    });
+    testMatch.same(verified, ['SignedClassApi.opened', 'SignedClassApi.closed']);
+  });
 });

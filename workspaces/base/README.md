@@ -292,7 +292,7 @@ on the caller, but one that says it secures its route by itself: the tag `secure
 `@leyyo/core` next to `security`, as `@VerifyWebhook` of `@leyyo/webhook-receiver`,
 `@PaymentWebhook` of `@leyyo/payment-http` and `@SmsReports` of `@leyyo/sms-http` have it. Such a
 rule verifies the sender of the call by a signature and reads no user, so it needs no
-`@Authenticate` (security-t286 to security-t288):
+`@Authenticate` (security-t286 to security-t289):
 
 ```ts
 // The app authenticates every route: pipeline.use(registry.get(Authenticate))
@@ -305,8 +305,13 @@ rule verifies the sender of the call by a signature and reads no user, so it nee
 github(input: PushEventDto): void {}
 ```
 
-- `@Public()` drops the security of the app and the class, never a rule written on the method: the
-  signature is still checked, and a forged call answers 401.
+- `@Public()` drops the security of the app and the class, never a rule written on the method,
+  nor a rule tagged `secures-itself` of any level (`@leyyo/core` 2.0.277 or later): the signature
+  is still checked, and a forged call answers 401. So with `@VerifyWebhook(...)` on the
+  controller, `@Public()` on one of its methods takes away only the user that `@Authenticate`
+  asks for; that route is not open (security-t289). `@Skip` of such a rule is refused at start
+  (`leyyo.core.middleware.skip-security`): a route that must be open goes into a class without
+  the rule, or the rule goes on each route that needs it.
 - Without `@Public()` the route starts too. Where `@Authenticate` is on the app or the class it
   stays on the route, which then asks for the signature and a user: a sender that only signs gets 401. So a webhook of an application that authenticates every route carries `@Public()`.
 - A security rule of your own that verifies its caller by itself says so in its definition:
