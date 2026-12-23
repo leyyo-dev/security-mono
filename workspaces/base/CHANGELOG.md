@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.49 (2026-12-23)
+
+a rule that secures its route by itself is no caller rule: a signed webhook starts under @leyyo/security (nvl-t1005)
+
 ## 2.0.48 (2026-12-23)
 
 the project group's fix text names dist/leyyo.summary.json

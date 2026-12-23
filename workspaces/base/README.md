@@ -287,6 +287,32 @@ must have `@Authenticate` in its chain, as far as it is known there: the app
 app (on a class) or the app and the class (on a method); a rule on a class needs it on the class
 or the app. Otherwise it is a `DeveloperError` (`leyyo.security.auth.no-authentication`).
 
+The check takes every security rule of every package (a middleware tagged `security`) for a rule
+on the caller, but one that says it secures its route by itself: the tag `secures-itself` of
+`@leyyo/core` next to `security`, as `@VerifyWebhook` of `@leyyo/webhook-receiver`,
+`@PaymentWebhook` of `@leyyo/payment-http` and `@SmsReports` of `@leyyo/sms-http` have it. Such a
+rule verifies the sender of the call by a signature and reads no user, so it needs no
+`@Authenticate` (security-t286 to security-t288):
+
+```ts
+// The app authenticates every route: pipeline.use(registry.get(Authenticate))
+@Post('/github')
+@Public() // no user on this route: drops the app's (and the class's) @Authenticate
+@VerifyWebhook({ scheme: 'github', secrets: () => [config.get(HooksConfig).githubSecret] })
+@Input(PushEventDto)
+@Output('undefined')
+@Status(204)
+github(input: PushEventDto): void {}
+```
+
+- `@Public()` drops the security of the app and the class, never a rule written on the method: the
+  signature is still checked, and a forged call answers 401.
+- Without `@Public()` the route starts too. Where `@Authenticate` is on the app or the class it
+  stays on the route, which then asks for the signature and a user: a sender that only signs gets 401. So a webhook of an application that authenticates every route carries `@Public()`.
+- A security rule of your own that verifies its caller by itself says so in its definition:
+  `tags: ['security', 'secures-itself']`. Without the tag it needs `@Authenticate` in its chain,
+  and the `fix` of the error names the tag.
+
 They read the grants, so they need `@LoadPermissions` in their chain too, found the same way;
 otherwise the start fails with `leyyo.security.auth.no-grants` (a `@Has*` rule would refuse every
 caller, a `@Deny*` rule let every caller through). The group rules are exempt when the provider
@@ -593,17 +619,17 @@ worker, a subscriber, a job) loads later, on its first use, so the start never s
 therefore runs again over the classes of every unit loaded after the start (`catalog.onLoaded` of
 `@leyyo/core`), when its files are imported and before any of its classes is created or called:
 
-| Key                                     | A late class that                                                         |
-| --------------------------------------- | ------------------------------------------------------------------------- |
-| `leyyo.security.auth.no-authentication` | has a permission, role or group rule without `@Authenticate` in its chain |
-| `leyyo.security.auth.no-grants`         | has such a rule without `@LoadPermissions` in its chain                   |
-| `leyyo.security.provider.none`          | uses a security decorator while no provider is attached                   |
-| `leyyo.security.provider.missing-hook`  | uses a decorator whose method the provider does not override              |
-| `leyyo.security.token.unknown-acr`      | names an ACR level `SECURITY_ACR_LEVELS` does not have                    |
-| `leyyo.security.auth.unknown-scheme`    | names a scheme the provider does not have in `@Authenticate`              |
-| `leyyo.security.record.no-applier`      | has `@AuthorizeQuery` or `@AuthorizeRecord` without an applier            |
-| `leyyo.security.policy.authorize-write` | has `@Authorize` on an endpoint that writes                               |
-| `leyyo.security.gate.unknown`           | names a gate in `@Gate` that is not registered                            |
+| Key                                     | A late class that                                                                               |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `leyyo.security.auth.no-authentication` | has a rule on the caller (not one tagged `secures-itself`) without `@Authenticate` in its chain |
+| `leyyo.security.auth.no-grants`         | has such a rule without `@LoadPermissions` in its chain                                         |
+| `leyyo.security.provider.none`          | uses a security decorator while no provider is attached                                         |
+| `leyyo.security.provider.missing-hook`  | uses a decorator whose method the provider does not override                                    |
+| `leyyo.security.token.unknown-acr`      | names an ACR level `SECURITY_ACR_LEVELS` does not have                                          |
+| `leyyo.security.auth.unknown-scheme`    | names a scheme the provider does not have in `@Authenticate`                                    |
+| `leyyo.security.record.no-applier`      | has `@AuthorizeQuery` or `@AuthorizeRecord` without an applier                                  |
+| `leyyo.security.policy.authorize-write` | has `@Authorize` on an endpoint that writes                                                     |
+| `leyyo.security.gate.unknown`           | names a gate in `@Gate` that is not registered                                                  |
 
 A class that fails one fails closed: the load of its unit fails with the `DeveloperError` of the
 check, its own key kept, and is logged at `error` with it; nothing of the unit is created, so the

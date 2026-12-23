@@ -370,10 +370,19 @@ async function readCaller(ctx: HandlerContext): Promise<void> {
 }
 
 /**
+ * The tag of a rule that verifies the caller of its route by itself (`secures-itself`, read by
+ * `securityNeeds` of `@leyyo/core`): the signature of a webhook is the credential of the call.
+ */
+const SECURES_ITSELF = 'secures-itself';
+
+/**
  * The security rules that read the caller, so they need an authenticated one: every middleware
  * tagged `security` but `@Authenticate` itself, those that open security (`@Public`), the skips
  * (`@SkipClaim`, `@SkipTokenCheck`), the gates, which may hold on a public route too, and the
- * policies (`@LoadSubject`, `@Authorize`), whose subject the provider loads.
+ * policies (`@LoadSubject`, `@Authorize`), whose subject the provider loads, and the rules that
+ * secure the route by themselves (the tag `secures-itself` of `@leyyo/core`: `@VerifyWebhook` of
+ * `@leyyo/webhook-receiver`, `@PaymentWebhook`, `@SmsReports`), which verify the sender of the call
+ * by its signature and read no user: such a route has no user to authenticate.
  * A rule that reads no caller would otherwise count as security for a route that has none
  * (`leyyo.http.unsecured-route` of the HTTP server takes any security-tagged rule).
  */
@@ -384,6 +393,7 @@ function callerRules(): readonly DecoratorRef[] {
       d.category === 'middleware' &&
       d.fqn !== authenticate.fqn &&
       !d.tags.includes('opens-security') &&
+      !d.tags.includes(SECURES_ITSELF) &&
       !d.fqn.startsWith('leyyo.security.Skip') &&
       d.fqn !== 'leyyo.security.Gate' &&
       d.fqn !== 'leyyo.security.GateHandler' &&
@@ -415,13 +425,20 @@ function verifyAuthentication(classes?: readonly AnyClass[]): void {
               where,
               rule: rule.fqn,
               hint: 'A rule on the caller (a permission, a claim, a scope, a policy) decides on what an authenticated caller is or holds; without @Authenticate in the chain an anonymous call reaches it, and the route counts as secured.',
-              fix: `Put @Authenticate() on ${cls.name} (or on the method, under @Public), or add it for the app: pipeline.use(registry.get(Authenticate)).`,
+              fix: isOwnRule(rule)
+                ? `Put @Authenticate() on ${cls.name} (or on the method, under @Public), or add it for the app: pipeline.use(registry.get(Authenticate)).`
+                : `Put @Authenticate() on ${cls.name} (or on the method, under @Public), or add it for the app: pipeline.use(registry.get(Authenticate)). When @${rule.fqn} verifies the caller by itself (a signature, a key of its own) and reads no authenticated user, its definition says so with the tag '${SECURES_ITSELF}' next to 'security': tags: ['security', '${SECURES_ITSELF}'].`,
             },
           );
         }
       }
     }
   }
+}
+
+/** Whether a rule is of this package: only a rule of another package may secure itself. */
+function isOwnRule(rule: DecoratorRef): boolean {
+  return rule.fqn.startsWith('leyyo.security.');
 }
 
 /**

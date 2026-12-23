@@ -113,14 +113,15 @@ scheme (`Partial<JwtAuthConfig>`), over `SECURITY_JWT_*`; code wins, as `jwtAuth
 
 ### Start checks
 
-| Check                                                                                                                 | Error                                  |
-| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `@Authenticate` used (class, method, pipeline), no provider                                                           | `leyyo.security.provider.none`         |
-| a scheme name, or a default scheme in use, the provider lacks                                                         | `leyyo.security.auth.unknown-scheme`   |
-| a scheme name given by the provider and by `.security()`                                                              | `leyyo.security.auth.scheme-set`       |
-| `@LoadPermissions`, `@LoadSubject`, `@AuthorizeQuery` / `@AuthorizeRecord`, `@RequireBoundToken` without their method | `leyyo.security.provider.missing-hook` |
-| a permission, role or group rule without `@LoadPermissions` in its chain (groups exempt when `groupsFromToken()`)     | `leyyo.security.auth.no-grants`        |
-| a gate of the provider registered by the application too                                                              | `leyyo.security.gate.gate-set`         |
+| Check                                                                                                                         | Error                                   |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `@Authenticate` used (class, method, pipeline), no provider                                                                   | `leyyo.security.provider.none`          |
+| a scheme name, or a default scheme in use, the provider lacks                                                                 | `leyyo.security.auth.unknown-scheme`    |
+| a scheme name given by the provider and by `.security()`                                                                      | `leyyo.security.auth.scheme-set`        |
+| `@LoadPermissions`, `@LoadSubject`, `@AuthorizeQuery` / `@AuthorizeRecord`, `@RequireBoundToken` without their method         | `leyyo.security.provider.missing-hook`  |
+| a permission, role or group rule without `@LoadPermissions` in its chain (groups exempt when `groupsFromToken()`)             | `leyyo.security.auth.no-grants`         |
+| a gate of the provider registered by the application too                                                                      | `leyyo.security.gate.gate-set`          |
+| a rule on the caller (any middleware tagged `security`, but one tagged `secures-itself`) without `@Authenticate` in its chain | `leyyo.security.auth.no-authentication` |
 
 Without a provider at all and no security decorator in use, nothing fails: leyyo/core warns once
 at start (`leyyo.core.security.none`, "no security layer").
@@ -210,3 +211,35 @@ business; only the server side is built.
   again and nothing new has to cross to an isolated worker (its grants are carried already).
   Keycloak's client roles are named `<client>:<role>` but those of `ownClient`, so two clients'
   roles never mix; an Entra ID token with a groups overage is a developer error, never "no groups".
+
+## Rules that secure their route by themselves (2026-12-23)
+
+Reported by the comparison repo (nvl-t291, nvl-t1005): `@Public()` next to `@VerifyWebhook` of
+`@leyyo/webhook-receiver`, as its README says, stopped the start with
+`leyyo.security.auth.no-authentication` once `@leyyo/security` was loaded; without `@Public()` the
+same.
+
+- **The cause.** `callerRules` of `security.ts` takes every middleware tagged `security` of every
+  package for a rule that reads the authenticated caller, minus a list of this package's own
+  exceptions (`@Public`, the skips, the gates, the policies). `@VerifyWebhook` is tagged
+  `security` (so the HTTP server counts its route as secured) and was on no list.
+- **What a signature is.** A route whose call is verified by a signature authenticates the sender
+  of the call by that rule and has no user: nothing writes `AUTH_CLAIMS`, and nothing on the route
+  reads them. `@Public()` says "no user is authenticated here"; it drops the security of the app
+  and the class, never a rule written on the method (`planMiddleware` of `@leyyo/core`), so the
+  signature is still checked.
+- **The marker.** `@leyyo/core` already has the notion: the tag `secures-itself` ("checks the
+  caller without a security layer", `securityNeeds`, common-1378). The start check now leaves such
+  a rule out, so `@Public()` + a self-securing rule starts, and so does the rule alone
+  (security-t286, security-t287). No new tag and no list of foreign FQNs in this package.
+- **Foreign rules without the marker stay refused** (security-t288): a rule tagged `security`
+  makes its route count as secured (`leyyo.http.unsecured-route`), so one that reads a caller
+  nobody authenticated would be an open route that looks closed. For a rule of another package
+  the `fix` of the error now names both ways: `@Authenticate` in the chain, or the tag
+  `secures-itself` on its definition when it verifies the caller by itself. Decided by proposal
+  (2026-12-23).
+- **Not refused: a self-securing rule under `@Authenticate` without `@Public()`.** The route then
+  asks for the signature and a user, and a sender that only signs gets 401. It is not a start
+  error, since a sender may carry both (an internal service that signs and sends its token); the
+  README says to put `@Public()` on a webhook of an application that authenticates every route.
+  Decided by proposal (2026-12-23).
