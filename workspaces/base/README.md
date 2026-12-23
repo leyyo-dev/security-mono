@@ -271,7 +271,7 @@ group while IAM and the token hold the full name:
 
 The group is `systemInfo.project` of `@leyyo/core`: `"leyyo": { "project": "gateway" }` of the
 service's package.json, else the `{name}` of the `{name}-mono` it is built in (the build writes it
-into `leyyo.manifest.json`, which the running image reads). Without one, a `this:` permission is a
+into `dist/leyyo.summary.json`, which the running image reads; `@leyyo/build` 2.0.68 or later). Without one, a `this:` permission is a
 `DeveloperError` (`leyyo.security.permission.no-project`) when the decorator is applied, at start.
 `permissionEvaluation.resolve('this:sync')` gives the full name (`gateway:sync`); `hasPermission` of
 the provider gets the action and the group as its resource.

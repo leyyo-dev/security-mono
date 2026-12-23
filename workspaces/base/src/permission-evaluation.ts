@@ -109,7 +109,7 @@ class PermissionEvaluationImpl implements PermissionEvaluation {
         {
           permission: name,
           hint: 'this:<action> stands for <project>:<action>, the project group of the service; this service has none.',
-          fix: 'Build the service in its {name}-mono (the build writes the group into leyyo.manifest.json), or set "leyyo": { "project": "<group>" } in its package.json.',
+          fix: 'Build the service in its {name}-mono (the build, @leyyo/build 2.0.68 or later, writes the group into dist/leyyo.summary.json), or set "leyyo": { "project": "<group>" } in its package.json.',
         },
       );
     }

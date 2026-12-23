@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.48 (2026-12-23)
+
+the project group's fix text names dist/leyyo.summary.json
+
 ## 2.0.47 (2026-12-18)
 
 security: claims mappers per identity provider, token grants, Passport-style sign-in, mcp context (security-5)
