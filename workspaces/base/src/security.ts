@@ -205,10 +205,45 @@ const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
  */
 export const LoadPermissions = loadPermissionsDef.factory(() => loadPermissionsDef.decorate());
 
+/**
+ * The role and group names of the application, declared once by declaration merging, so a name
+ * that is not one of them in `@HasRole`, `@DenyRole`, `@HasGroup` or `@DenyGroup` does not compile:
+ *
+ * ```ts
+ * declare module '@leyyo/security' {
+ *   interface SecurityNames {
+ *     roles: (typeof RoleItems)[number];
+ *     groups: 'staff' | 'partners';
+ *   }
+ * }
+ * ```
+ *
+ * Empty by default: every text is taken, as before. One of the two may be left out.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the application merges its names into it
+export interface SecurityNames {}
+
+/** A role name of `@HasRole` and `@DenyRole`: `SecurityNames['roles']`, any text without it. */
+export type RoleName = SecurityNames extends { readonly roles: infer R extends string }
+  ? R
+  : string;
+
+/** A group name of `@HasGroup` and `@DenyGroup`: `SecurityNames['groups']`, any text without it. */
+export type GroupName = SecurityNames extends { readonly groups: infer G extends string }
+  ? G
+  : string;
+
 /** Asks the provider whether the caller holds one of the names: has or deny, roles or groups. */
 type ListQuestion = 'hasRole' | 'denyRole' | 'hasGroup' | 'denyGroup';
 
-function listRule(name: string, question: ListQuestion, after: typeof LoadPermissions) {
+/** The names a rule of `question` takes: role names for the role rules, group names else. */
+type NameOf<Q extends ListQuestion> = Q extends 'hasRole' | 'denyRole' ? RoleName : GroupName;
+
+function listRule<Q extends ListQuestion>(
+  name: string,
+  question: Q,
+  after: typeof LoadPermissions,
+) {
   const isDeny = question.startsWith('deny');
   const def = builtin(`leyyo.security.${name}`, () =>
     securityMiddleware(
@@ -230,7 +265,7 @@ function listRule(name: string, question: ListQuestion, after: typeof LoadPermis
       }),
     ),
   );
-  return def.factory((...values: string[]) => def.decorate(values));
+  return def.factory((...values: NameOf<Q>[]) => def.decorate(values));
 }
 
 function permissionRule(name: string, isDeny: boolean) {
@@ -276,7 +311,8 @@ export const HasPermission = permissionRule('HasPermission', false);
 export const DenyPermission = permissionRule('DenyPermission', true);
 /**
  * One of the IAM roles is needed (or); stacked decorators must all pass (and). 403 otherwise.
- * Prefer `@HasPermission`: a role is only a bundle of permissions.
+ * Prefer `@HasPermission`: a role is only a bundle of permissions. The names are `RoleName`: those of
+ * `SecurityNames['roles']` when the application declares them.
  */
 export const HasRole = listRule('HasRole', 'hasRole', LoadPermissions);
 /** None of the IAM roles may be held; a deny always wins. 403 otherwise. */

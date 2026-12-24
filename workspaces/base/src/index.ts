@@ -16,6 +16,9 @@ export {
   Public,
   ReadCaller,
   RequireScope,
+  type GroupName,
+  type RoleName,
+  type SecurityNames,
 } from './security.ts';
 export {
   Allow,

@@ -130,6 +130,28 @@ decorators are fixed: `setCallback` cannot replace them, so the provider is the 
 token stay). The field rules (`role`, `group`,
 `permission`) ask the same methods as the endpoint rules, so the two never disagree (security-t172, security-t48).
 
+A misspelt name of `@HasRole('admn')` starts and refuses every caller, the right ones too. An
+application that knows its names declares them once, by declaration merging, and a name that is
+not one of them does not compile (TS2345) in `@HasRole`, `@DenyRole`, `@HasGroup` and `@DenyGroup`
+(security-t290, security-t291):
+
+```ts
+// src/security-names.ts of the application
+import type { RoleItems } from './role.ts';
+
+declare module '@leyyo/security' {
+  interface SecurityNames {
+    roles: (typeof RoleItems)[number]; // 'admin' | 'clerk' | 'guest'
+    groups: 'staff' | 'partners';
+  }
+}
+```
+
+Without `SecurityNames` every text is taken, as for names that come from an IAM the code does not
+know; each of the two lists may be declared alone. `RoleName` and `GroupName` are the types the
+rules take. The names are checked by the compiler only: nothing is checked at the start, so a name
+built at run time (``@HasRole(`${area}:admin` as RoleName)``) is the developer's to keep right.
+
 `@LoadPermissions` and `@LoadSubject` stay checks (a `false` answer is 403), but how their answer
 is written into the call is replaceable, once, during the setup (before the lock):
 `permissionLoad.setApply((ctx, grants) => ...)` and `subjectLoad.setApply((ctx, subject) => ...)`.
