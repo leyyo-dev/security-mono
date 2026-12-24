@@ -121,7 +121,7 @@ class PermissionEvaluationImpl implements PermissionEvaluation {
 export const permissionEvaluation: PermissionEvaluation = new PermissionEvaluationImpl();
 
 const resourceDef = builtin('leyyo.security.Resource', () =>
-  registry.define<string>({
+  registry.define<string, 'class'>({
     fqn: 'leyyo.security.Resource',
     targets: ['class'],
     tags: ['security'],

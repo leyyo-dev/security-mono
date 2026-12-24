@@ -77,7 +77,7 @@ function checkRule(decorator: string, isValueRequired: boolean) {
 }
 
 const skipClaimDef = builtin('leyyo.security.SkipClaim', () =>
-  registry.define<string>({
+  registry.define<string, 'method'>({
     fqn: 'leyyo.security.SkipClaim',
     targets: ['method'],
     repeat: 'multiple',

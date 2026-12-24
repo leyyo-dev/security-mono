@@ -59,10 +59,10 @@ export interface FieldAccessRule {
   readonly group?: readonly string[];
 }
 
-function ruleDef(name: string): DecoratorDef<FieldAccessRule> {
+function ruleDef(name: string): DecoratorDef<FieldAccessRule, 'field'> {
   return builtin(`leyyo.security.${name}`, () =>
     accessRule(
-      registry.define<FieldAccessRule>({
+      registry.define<FieldAccessRule, 'field'>({
         fqn: `leyyo.security.${name}`,
         targets: ['field'],
         repeat: 'multiple',
@@ -95,7 +95,7 @@ const capitalized = (op: FieldOperation): string => `${op[0]?.toUpperCase() ?? '
 const allowDefs = new Map(FieldOperationItems.map((op) => [op, ruleDef(`Can${capitalized(op)}`)]));
 const denyDefs = new Map(FieldOperationItems.map((op) => [op, ruleDef(`Deny${capitalized(op)}`)]));
 
-function factoryOf(def: DecoratorDef<FieldAccessRule> | undefined) {
+function factoryOf(def: DecoratorDef<FieldAccessRule, 'field'> | undefined) {
   if (def === undefined) {
     throw new DeveloperError('leyyo.security.field-access.unknown', 'Unknown field rule', {
       hint: 'Every field operation has its rule definition; a missing one is an internal error.',
@@ -132,7 +132,7 @@ export interface FieldAccessOptions {
 }
 
 const fieldAccessDef = builtin('leyyo.security.FieldAccess', () =>
-  registry.define<FieldAccessOptions>({
+  registry.define<FieldAccessOptions, 'class'>({
     fqn: 'leyyo.security.FieldAccess',
     targets: ['class'],
     category: 'field',

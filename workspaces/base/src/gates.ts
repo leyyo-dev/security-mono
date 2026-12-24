@@ -257,7 +257,7 @@ const gateDef = builtin('leyyo.security.Gate', () =>
 export const Gate = gateDef.factory((...names: string[]) => gateDef.decorate(names));
 
 const gateHandlerDef = builtin('leyyo.security.GateHandler', () =>
-  registry.define<string>({
+  registry.define<string, 'method'>({
     fqn: 'leyyo.security.GateHandler',
     targets: ['method'],
     repeat: 'multiple',

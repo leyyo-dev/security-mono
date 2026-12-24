@@ -125,7 +125,7 @@ export interface PolicyEngine extends PolicyView<object> {
 export type PolicyRecord = AnyClass | string;
 
 const policyDef = builtin('leyyo.security.Policy', () =>
-  registry.define<PolicyRecord>({
+  registry.define<PolicyRecord, 'class'>({
     fqn: 'leyyo.security.Policy',
     targets: ['class'],
     inherit: 'none',

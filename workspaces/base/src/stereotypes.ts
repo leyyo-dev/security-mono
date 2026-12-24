@@ -1,6 +1,7 @@
 import {
   stereotypes,
   type DecoratorDef,
+  type DecoratorTarget,
   type MiddlewareDef,
   type MiddlewareKind,
 } from '@leyyo/core';
@@ -45,7 +46,9 @@ export function securityMiddleware<O, K extends MiddlewareKind>(
  * Marks a field access decorator as `access`.
  * @internal
  */
-export function accessRule<O>(def: DecoratorDef<O>): DecoratorDef<O> {
+export function accessRule<O, K extends DecoratorTarget>(
+  def: DecoratorDef<O, K>,
+): DecoratorDef<O, K> {
   stereotypes.$leyyo.mark(def, 'access');
   return def;
 }

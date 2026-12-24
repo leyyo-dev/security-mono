@@ -36,7 +36,7 @@ class FacetResolutionImpl implements FacetResolution {
 export const facetResolution: FacetResolution = new FacetResolutionImpl();
 
 const facetDef = builtin('leyyo.security.Facet', () =>
-  registry.define<string>({
+  registry.define<string, 'field'>({
     fqn: 'leyyo.security.Facet',
     targets: ['field'],
     inherit: 'inherit',

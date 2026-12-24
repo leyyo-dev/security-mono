@@ -58,7 +58,7 @@ const classificationDef = fieldMarker('Classification');
 export const Classification = classificationDef.factory(() => classificationDef.decorate());
 
 const boundaryDef = builtin('leyyo.security.Boundary', () =>
-  registry.define<string>({
+  registry.define<string, 'field'>({
     fqn: 'leyyo.security.Boundary',
     targets: ['field'],
     inherit: 'inherit',
@@ -80,7 +80,7 @@ const boundaryDef = builtin('leyyo.security.Boundary', () =>
 export const Boundary = boundaryDef.factory((model: string) => boundaryDef.decorate(model));
 
 const containsDef = builtin('leyyo.security.Contains', () =>
-  registry.define<RecordRef>({
+  registry.define<RecordRef, 'class'>({
     fqn: 'leyyo.security.Contains',
     targets: ['class'],
     repeat: 'multiple',
