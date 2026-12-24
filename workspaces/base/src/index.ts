@@ -58,6 +58,7 @@ export {
 } from './claims-mappers.ts';
 export { tokenGrants, type IssuerGrants, type TokenGrants } from './token-grants.ts';
 export { FieldOperationItems, type FieldOperation } from './field-operation.ts';
+export { FieldAccessDefaultItems, type FieldAccessDefault } from './field-access-default.ts';
 export {
   CanClear,
   CanSet,
@@ -67,8 +68,10 @@ export {
   DenySet,
   DenyUpdate,
   DenyView,
+  FieldAccess,
   fieldAccess,
   type FieldAccessEngine,
+  type FieldAccessOptions,
   type FieldAccessRule,
 } from './field-access.ts';
 export { FieldAccessDeniedError } from './errors/field-access-denied.error.ts';

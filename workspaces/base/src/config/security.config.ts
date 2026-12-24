@@ -1,4 +1,5 @@
 import { Config, Field } from '@leyyo/core';
+import type { FieldAccessDefault } from '../field-access-default.ts';
 
 /** The settings of the token checks, read from `SECURITY_*`. */
 @Config('leyyo.security.SecurityConfig', { prefix: 'SECURITY' })
@@ -18,4 +19,12 @@ export class SecurityConfig {
    */
   @Field('boolean')
   isSublessMachine = false;
+  /**
+   * `SECURITY_FIELD_ACCESS_DEFAULT`: what an operation of a field without an allow rule for it is,
+   * in every class that does not say it with `@FieldAccess({ default })`: `open` (the default) or
+   * `deny`, so a field added later is refused until a rule allows it (nvl-1017). A key field
+   * (`@Key`) stays open.
+   */
+  @Field('leyyo.security.FieldAccessDefault')
+  fieldAccessDefault: FieldAccessDefault = 'open';
 }

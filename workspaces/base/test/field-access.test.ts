@@ -1,4 +1,4 @@
-import { describe, test } from 'vitest';
+import { describe, onTestFinished, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { attachSecurity } from './support.ts';
 
@@ -9,6 +9,7 @@ import {
   Container,
   defineEndpoint,
   defineHost,
+  config,
   Field,
   Fqn,
   Key,
@@ -27,6 +28,7 @@ import {
   DenyClear,
   DenyUpdate,
   DenyView,
+  FieldAccess,
   fieldAccess,
   FieldAccessDeniedError,
   LoadPermissions,
@@ -418,5 +420,72 @@ describe('field rules', () => {
       ),
       [],
     );
+  });
+
+  /** An invoice whose `creditCents` was added later, without a rule. */
+  @FieldAccess({ default: 'deny' })
+  class Invoice {
+    @Key()
+    @Field('leyyo.core.Integer')
+    id!: number;
+    @Field('number')
+    @CanView({ role: ['billing'] })
+    @CanSet({ role: ['billing'] })
+    @CanUpdate({ role: ['billing'] })
+    totalCents!: number;
+    @Field('number | undefined')
+    creditCents?: number | undefined;
+  }
+
+  test('[security-t292] under @FieldAccess({ default: deny }) a field without an allow rule is hidden and refused for everybody; a key stays open', () => {
+    const billing: AccessCaller = { roles: ['billing'] };
+    const invoice = Object.assign(new Invoice(), { id: 7, totalCents: 900, creditCents: 100 });
+    testMatch.same(transform(invoice, 'response', { caller: billing }), { id: 7, totalCents: 900 });
+    testMatch.same(transform(invoice, 'response', { caller: {} }), { id: 7 });
+    testMatch.same(fieldAccess.check(Invoice, invoice, { creditCents: 50 }, billing), [
+      'creditCents',
+    ]);
+    testMatch.same(fieldAccess.check(Invoice, invoice, { totalCents: 800 }, billing), []);
+    testMatch.same(fieldAccess.checkInput(Invoice, { id: 8, creditCents: 1 }, 'create', billing), [
+      'creditCents',
+    ]);
+    assert.ok(fieldAccess.mayHide(Invoice, 'creditCents'));
+    assert.ok(!fieldAccess.mayHide(Invoice, 'id'));
+    assert.throws(
+      () => {
+        fieldAccess.authorize(Invoice, invoice, { creditCents: 50 }, billing);
+      },
+      testMatch.error({ name: FieldAccessDeniedError.name }),
+    );
+  });
+
+  test('[security-t293] SECURITY_FIELD_ACCESS_DEFAULT=deny denies the fields without a rule of every class; @FieldAccess({ default: open }) opens one again', () => {
+    @FieldAccess({ default: 'open' })
+    class Note {
+      @Field('string')
+      text!: string;
+    }
+    const loaded = config.isLoaded;
+    onTestFinished(() => {
+      config.$testReset();
+      if (loaded) {
+        config.load({ sources: [testTool.source({})] });
+      }
+    });
+    config.$testReset();
+    config.load({ sources: [testTool.source({ SECURITY_FIELD_ACCESS_DEFAULT: 'deny' })] });
+    testMatch.same(fieldAccess.checkInput(Employee, { name: 'Ada' }, 'create', hrAdmin), ['name']);
+    testMatch.same(transform(employee({ id: 1, name: 'Ada' }), 'response', { caller: hrAdmin }), {
+      id: 1,
+    });
+    testMatch.same(fieldAccess.checkInput(Note, { text: 'hi' }, 'create', {}), []);
+  });
+
+  test('[security-t294] the default is open: a field without a rule is seen and written by everybody', () => {
+    testMatch.same(fieldAccess.checkInput(Employee, { name: 'Ada' }, 'create', {}), []);
+    testMatch.same(transform(employee({ id: 1, name: 'Ada' }), 'response', { caller: {} }), {
+      id: 1,
+      name: 'Ada',
+    });
   });
 });

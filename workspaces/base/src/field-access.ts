@@ -1,6 +1,7 @@
 import {
   builtin,
   callScope,
+  config,
   classOfNode,
   DeveloperError,
   fieldsOf,
@@ -28,6 +29,8 @@ import { SecurityProvider } from './security-provider.ts';
 import { accessRule } from './stereotypes.ts';
 import { FieldOperationItems, type FieldOperation } from './field-operation.ts';
 import { FieldAccessDeniedError } from './errors/field-access-denied.error.ts';
+import { SecurityConfig } from './config/security.config.ts';
+import type { FieldAccessDefault } from './field-access-default.ts';
 
 /**
  * Field-level rules: who may see a field, and who may set, update or clear it. Policies decide
@@ -118,6 +121,38 @@ export const DenySet = factoryOf(denyDefs.get('set'));
 export const DenyUpdate = factoryOf(denyDefs.get('update'));
 /** Who may never empty the field. */
 export const DenyClear = factoryOf(denyDefs.get('clear'));
+
+/** Options of `@FieldAccess`. */
+export interface FieldAccessOptions {
+  /**
+   * What an operation of a field of the class without an allow rule for it is: `open`, or `deny`
+   * until a `Can*` rule allows it (nvl-1017). A key field (`@Key`) stays open.
+   */
+  readonly default: FieldAccessDefault;
+}
+
+const fieldAccessDef = builtin('leyyo.security.FieldAccess', () =>
+  registry.define<FieldAccessOptions>({
+    fqn: 'leyyo.security.FieldAccess',
+    targets: ['class'],
+    category: 'field',
+    tags: ['field-access-default'],
+  }),
+);
+
+/**
+ * The default of the field rules of the class, over `SECURITY_FIELD_ACCESS_DEFAULT`:
+ * `@FieldAccess({ default: 'deny' })` refuses every operation of a field that no `Can*` rule
+ * allows, so a field added later (`creditCents`) is hidden and refused (403) until a rule allows
+ * it; `{ default: 'open' }` opens a class again under an application that denies. A subclass
+ * takes the default of its parent unless it says its own.
+ */
+export const FieldAccess = fieldAccessDef.factory((options: FieldAccessOptions) =>
+  fieldAccessDef.decorate(options),
+);
+
+/** The rules of a field that has none. */
+const NO_RULES: FieldRules = { allow: new Map(), deny: new Map() };
 
 // Field rules cannot be put on a key (`@Key` of leyyo/core and its aliases).
 registry.get(Key).conflicts(...allowDefs.values(), ...denyDefs.values());
@@ -384,18 +419,28 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
 
   viewerOf(cls: AnyClass, caller?: AccessCaller): (field: string) => boolean {
     const rules = this.rulesOf(cls);
-    if (rules.size === 0) {
+    const isDeny = this._isDenyDefault(cls);
+    if (rules.size === 0 && !isDeny) {
       return () => true;
     }
+    const keys = isDeny ? this._keysOf(cls) : undefined;
     const who = this._scopeOf(caller);
     return (field) => {
+      if (keys?.has(field) === true) {
+        return true;
+      }
       const fieldRules = rules.get(field);
-      return fieldRules === undefined || this._allows(cls, fieldRules, 'view', who);
+      return fieldRules === undefined
+        ? !isDeny
+        : this._allows(cls, fieldRules, 'view', who, isDeny);
     };
   }
 
   mayHide(cls: AnyClass, field: string): boolean {
     const rules = this.rulesOf(cls).get(field);
+    if (this._isDenyDefault(cls) && !this._keysOf(cls).has(field)) {
+      return true;
+    }
     return (
       rules !== undefined &&
       (rules.facet !== undefined || rules.allow.has('view') || rules.deny.has('view'))
@@ -485,12 +530,26 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     at.seen.add(after);
     const isWritten = (field: string): boolean =>
       Object.hasOwn(after, field) || (!at.isPatch && Object.hasOwn(before, field));
-    for (const [field, fieldRules] of this.rulesOf(cls)) {
-      if (!isWritten(field)) {
+    const rules = this.rulesOf(cls);
+    const isDeny = this._isDenyDefault(cls);
+    // Under a deny default every written field is checked, those without a rule too.
+    const fields = isDeny
+      ? new Set([
+          ...rules.keys(),
+          ...Object.keys(after),
+          ...(at.isPatch ? [] : Object.keys(before)),
+        ])
+      : rules.keys();
+    const keys = isDeny ? this._keysOf(cls) : undefined;
+    for (const field of fields) {
+      if (!isWritten(field) || keys?.has(field) === true) {
         continue;
       }
       const op = at.opOf(before[field], after[field]);
-      if (op !== undefined && !this._allows(cls, fieldRules, op, at.who)) {
+      if (
+        op !== undefined &&
+        !this._allows(cls, rules.get(field) ?? NO_RULES, op, at.who, isDeny)
+      ) {
         denied.push(`${at.path}${field}`);
       }
     }
@@ -549,6 +608,7 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     rules: FieldRules,
     op: FieldOperation,
     caller: PermissionScope,
+    isDeny = false,
   ): boolean {
     if (rules.facet !== undefined) {
       const scope = callScope();
@@ -579,7 +639,35 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     if ((rules.deny.get(op) ?? []).some((r) => this._denies(() => holds(r, true), caller))) {
       return false;
     }
-    return (rules.allow.get(op) ?? []).every((r) => holds(r, false));
+    const allow = rules.allow.get(op) ?? [];
+    if (allow.length === 0) {
+      // Under a deny default only an allow rule or a facet (data decides it) opens the field.
+      return !isDeny || rules.facet !== undefined;
+    }
+    return allow.every((r) => holds(r, false));
+  }
+
+  /**
+   * Whether the fields of the class without an allow rule are denied: its `@FieldAccess` (its
+   * own, else its parent's), else `SECURITY_FIELD_ACCESS_DEFAULT`.
+   */
+  private _isDenyDefault(cls: AnyClass): boolean {
+    const own = registry
+      .decoratorsOf(cls, { def: fieldAccessDef })
+      .find((e) => e.member === undefined);
+    const value =
+      (own?.options as FieldAccessOptions | undefined)?.default ??
+      (config.isLoaded ? config.get(SecurityConfig).fieldAccessDefault : 'open');
+    return value === 'deny';
+  }
+
+  /** The key fields of the class (`@Key` and the decorators tagged `key`): never denied by default. */
+  private _keysOf(cls: AnyClass): ReadonlySet<string> {
+    return new Set(
+      registry
+        .decoratorsOf(cls, { tags: ['key'] })
+        .flatMap((e) => (e.member === undefined ? [] : [e.member])),
+    );
   }
 
   /**

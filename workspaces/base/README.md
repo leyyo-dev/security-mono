@@ -82,15 +82,24 @@ checked against the rules of the nested class. A nested value is written whole, 
 left out of it counts as cleared; a list is compared by index, a record by key. A denied nested
 field is named by its path in the error: `desk.pay`, `team.1.pay`, `byCity.izmir.pay`.
 
+A field without a rule is open by default. A class can deny instead (nvl-1017):
+`@FieldAccess({ default: 'deny' })` refuses every operation of a field that no `Can*` rule allows,
+for every caller, so a `creditCents` added later without a rule is left out of the answers and
+refused on a write (403) until a rule opens it, as CASL refuses a field it has no rule for. Only an
+allow rule or a `@Facet` opens such a field; a key (`@Key` and its aliases) stays open.
+`SECURITY_FIELD_ACCESS_DEFAULT=deny` makes it the default of every class of the application, and
+`@FieldAccess({ default: 'open' })` opens one class again. Deny is not the default: it would
+refuse the fields of every DTO that has no rules at all (security-t292 to security-t294).
+
 ## Decorators
 
-| Kind           | Decorators                                                                                                  |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| Authentication | `@Authenticate`, `@CheckIssuer`, `@CheckAudience`, `@RequireScope`                                          |
-| Permissions    | `@LoadPermissions`, `@HasPermission`, `@DenyPermission`, `@HasRole`, `@DenyRole`, `@HasGroup`, `@DenyGroup` |
-| Records        | `@Policy`, `@Allow`, `@Deny`, `@LoadSubject`, `@Authorize`                                                  |
-| Fields         | `@CanView`, `@CanSet`, `@CanUpdate`, `@CanClear`, `@DenyView`, `@DenySet`, `@DenyUpdate`, `@DenyClear`      |
-| Open           | `@Public` (re-exported from leyyo/core)                                                                     |
+| Kind           | Decorators                                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Authentication | `@Authenticate`, `@CheckIssuer`, `@CheckAudience`, `@RequireScope`                                                     |
+| Permissions    | `@LoadPermissions`, `@HasPermission`, `@DenyPermission`, `@HasRole`, `@DenyRole`, `@HasGroup`, `@DenyGroup`            |
+| Records        | `@Policy`, `@Allow`, `@Deny`, `@LoadSubject`, `@Authorize`                                                             |
+| Fields         | `@CanView`, `@CanSet`, `@CanUpdate`, `@CanClear`, `@DenyView`, `@DenySet`, `@DenyUpdate`, `@DenyClear`, `@FieldAccess` |
+| Open           | `@Public` (re-exported from leyyo/core)                                                                                |
 
 The operations of the field rules are the literal `FieldOperation` (`FieldOperationItems`:
 `view`, `set`, `update`, `clear`), registered as `leyyo.security.FieldOperation` with its texts.
