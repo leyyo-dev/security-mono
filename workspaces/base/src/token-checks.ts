@@ -1,4 +1,5 @@
-import { AUTH_CLAIMS, builtin, registry, type HandlerContext } from '@leyyo/core';
+import { AUTH_CLAIMS, builtin, config, registry, type HandlerContext } from '@leyyo/core';
+import { SecurityConfig } from './config/security.config.ts';
 import { securityArea } from './security-area.ts';
 import { SecurityProvider } from './security-provider.ts';
 
@@ -55,6 +56,26 @@ export const AllowM2m = allowM2mDef.factory(() => allowM2mDef.decorate(undefined
 export function isMachineCall(ctx: HandlerContext): boolean {
   const claims = ctx.find(AUTH_CLAIMS);
   return claims !== undefined && tokenChecks.isMachine(claims);
+}
+
+/**
+ * Whether a service of `SECURITY_TRUSTED_ACTORS` made the call for its user: the `sub` of the
+ * outermost `act` claim of the verified token (an exchanged one) is in the list. The actors nested
+ * in it are earlier ones and decide nothing.
+ * @see RFC 8693 4.1
+ * @internal
+ */
+export function isTrustedActor(ctx: HandlerContext): boolean {
+  const act = ctx.find(AUTH_CLAIMS)?.['act'];
+  if (typeof act !== 'object' || act === null || !config.isLoaded) {
+    return false;
+  }
+  const actor = (act as Readonly<Record<string, unknown>>)['sub'];
+  return (
+    typeof actor === 'string' &&
+    actor !== '' &&
+    config.get(SecurityConfig).trustedActors.includes(actor)
+  );
 }
 
 /**

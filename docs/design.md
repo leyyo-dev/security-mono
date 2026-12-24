@@ -247,3 +247,19 @@ same.
   error, since a sender may carry both (an internal service that signs and sends its token); the
   README says to put `@Public()` on a webhook of an application that authenticates every route.
   Decided by proposal (2026-12-23).
+
+## The baggage of an exchanged user token (2026-12-25, user's decision)
+
+A service that calls for a user with an exchanged token (RFC 8693) sends a user's token, so the
+receiver left out the `baggage` it propagated. `SECURITY_TRUSTED_ACTORS` names the services whose
+exchanged tokens bring it: the `sub` of the outermost `act` claim is compared with the list.
+
+- Empty by default: who may set the context fields of a call is the application's decision.
+- An `act` claim alone is not enough: a person may act for another one, and whoever makes the call
+  writes its headers.
+- Actors nested in `act` are ignored: RFC 8693 4.1 lets only the current actor count for access
+  decisions.
+- Only `propagation.trustCaller` follows from it. `isMachine` stays false, so the machine rules
+  (`@AllowM2m`, `@RequireM2m`, `@DenyM2m`) see a user's call.
+- `azp` is not used in place of a missing `act`: the user's own token carries the client too, so a
+  user could send it with a baggage of their own.

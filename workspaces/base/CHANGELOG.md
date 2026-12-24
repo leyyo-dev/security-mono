@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.55 (2026-12-25)
+
+security: SECURITY_TRUSTED_ACTORS takes the baggage of a user token exchanged by a listed service (security-t311 to security-t313)
+
 ## 2.0.50 (2026-12-24)
 
 a self-securing rule on a controller stays under a method's @Public (core 2.0.277)

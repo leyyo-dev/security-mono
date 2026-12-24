@@ -552,6 +552,28 @@ class SignInController {
 security-t271, security-t272, security-t273, security-t274, security-t275, security-t276,
 security-t277, security-t278, security-t279, security-t280
 
+## The context of a call made for a user (2026-12-25)
+
+**Situation.** A checkout service exchanges the user's token (RFC 8693) and calls the orders
+service with it. The tenant and the locale it propagates in `baggage` must reach the orders
+service, though a browser that sends the same header with its own user's token must not be believed.
+
+**In NestJS.** Nothing reads or judges `baggage`; a middleware copies the headers it finds, whoever
+sent them.
+
+**What Leyyo offers.** `SECURITY_TRUSTED_ACTORS=checkout`: a verified user's token whose current
+actor (`act.sub`) is `checkout` brings the baggage of its call. Every other user's token leaves it
+out.
+
+**What it brings.**
+
+- The context follows the user's call through the services, with one setting and no code.
+- The call stays the user's: permissions, `@RequireM2m` and `@AllowM2m` work as before.
+- Off until services are named; earlier actors of the chain and people who act for people bring
+  nothing.
+
+**security-u314** security-t311, security-t312, security-t313
+
 ## `@ApiKey` per route (planned, todo [6])
 
 **What Leyyo plans.** Where the key is read (`{ in: 'header' | 'query' | 'cookie', name }`) as an

@@ -33,6 +33,7 @@
   "leyyo.security.SecurityConfig.fieldAccessDefault": "2.0.0",
   "leyyo.security.SecurityConfig.isSublessMachine": "2.0.0",
   "leyyo.security.SecurityConfig.resourceId": "2.0.0",
+  "leyyo.security.SecurityConfig.trustedActors": "2.0.0",
   "leyyo.security.TokenNotBoundError": "2.0.0",
   "leyyo.security.UserTokenDeniedError": "2.0.0"
 }

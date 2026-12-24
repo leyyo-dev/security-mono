@@ -490,6 +490,20 @@ services it went through. A user's token, or none, leaves the baggage out, whate
 only a transport told to trust its network (`SERVER_IS_BAGGAGE_TRUSTED`,
 `PROPAGATION_TRUSTED_KINDS`) takes it without a token.
 
+A service that calls on behalf of a user with an exchanged token (RFC 8693) sends a user's token
+too, so its baggage is left out as well. Name the services you trust with it:
+
+```sh
+SECURITY_TRUSTED_ACTORS='checkout;pricing' # empty by default
+```
+
+The baggage is taken when the `sub` of the token's outermost `act` claim is in the list
+(security-t311); actors nested in it are earlier ones and decide nothing (security-t312). Only the
+baggage changes: the call stays the user's, so `@RequireM2m` refuses it and `@AllowM2m` skips no
+permission rule (security-t313). List only services: a person who acts for another one has an
+`act` claim too. It needs an identity provider that writes `act` into the exchanged token; without
+the claim the baggage stays out.
+
 ## Gates
 
 A gate is a named condition of the call (work hours, a recent MFA, a second approver), never free

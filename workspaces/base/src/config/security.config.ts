@@ -20,6 +20,15 @@ export class SecurityConfig {
   @Field('boolean')
   isSublessMachine = false;
   /**
+   * `SECURITY_TRUSTED_ACTORS`: the services whose exchanged user tokens bring the `baggage` of the
+   * call, by the `sub` of the token's outermost `act` claim (RFC 8693); empty by default, so only a
+   * machine token brings it. The call stays the user's: nothing else reads this list. List only
+   * services: a person who acts for another one has an `act` claim too.
+   * @see RFC 8693 4.1
+   */
+  @Field('List<leyyo.core.PlainText>')
+  trustedActors: string[] = [];
+  /**
    * `SECURITY_FIELD_ACCESS_DEFAULT`: what an operation of a field without an allow rule for it is,
    * in every class that does not say it with `@FieldAccess({ default })`: `open` (the default) or
    * `deny`, so a field added later is refused until a rule allows it (nvl-1017). A key field
