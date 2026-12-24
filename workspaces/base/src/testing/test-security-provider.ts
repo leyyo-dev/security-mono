@@ -38,6 +38,14 @@ export interface TestIdentity {
 export interface TestSecurityOptions {
   /** The identity of a call that carries no `Test` credential; such a call gets 401 without it. */
   readonly identity?: TestIdentity;
+  /**
+   * Stands in for the application's own security provider, as `overrideGuard` of NestJS does
+   * (nvl-1036): attached in the `setup` of a test application, before the start, it makes the
+   * application's later `.attach()` of its provider (a JWT one, at `@OnBootstrap`) attach nothing,
+   * so the routes are called with a role and no token. Off by default: the second provider fails
+   * the start, as in production.
+   */
+  readonly isStandIn?: boolean;
 }
 
 /** The options a test security setup collects. */
@@ -76,6 +84,7 @@ export class TestSecuritySetup extends SecuritySetup<
 export class TestSecurityProvider extends SecurityProvider<undefined> {
   readonly native = undefined;
   private readonly _identity: TestIdentity | undefined;
+  private readonly _isStandIn: boolean;
 
   /** The setup of the test security provider. */
   static create(name?: string): TestSecuritySetup {
@@ -117,6 +126,14 @@ export class TestSecurityProvider extends SecurityProvider<undefined> {
       );
     }
     this._identity = test?.identity;
+    this._isStandIn = test?.isStandIn === true;
+  }
+
+  /**
+   *
+   */
+  override isStandIn(): boolean {
+    return this._isStandIn;
   }
 
   /** The `test` scheme. */

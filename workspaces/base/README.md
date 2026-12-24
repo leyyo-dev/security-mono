@@ -231,6 +231,26 @@ the provider attaches only in `test` (Vitest sets `NODE_ENV=test`), in `developm
 developer machine (`IS_LOCAL`); elsewhere, and where no environment is stated, `attach` fails with
 `leyyo.security.test-provider-outside-tests`.
 
+An application that attaches its own provider (a JWT one, in a bootstrap hook) keeps it in its
+tests; a test gives a role without a token by attaching the test provider as a stand-in first, in
+the `setup` of the test application (nvl-1036). The application's `.attach()` then attaches
+nothing and returns the stand-in (`Provider.isStandIn` of leyyo/core), as `overrideGuard` of NestJS
+replaces a guard (security-t297, security-t298):
+
+```ts
+const app = vitestKit.useTestApp({
+  setup: () => {
+    TestSecurityProvider.create()
+      .test({ identity: { sub: 'u-1', roles: ['manager'] }, isStandIn: true })
+      .attach();
+  },
+});
+// a call without a token is the manager; TestSecurityProvider.header({ roles: ['mechanic'] }) is 403
+```
+
+Without `isStandIn` the application's provider is refused as a second one
+(`leyyo.core.provider.already-defined`), as in production.
+
 ## Authentication schemes
 
 `@Authenticate('jwt', 'api-key')` takes the one credential the call carries among the schemes it

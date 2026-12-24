@@ -164,6 +164,30 @@ message after the upgrade, never with a token in the URL (security-t152): `{ typ
 and each message with `@Authenticate` verifies it. Leave `@Authenticate` off `@OnConnect` for
 such clients: the upgrade carries no token, so it would refuse the connection.
 
+## Tokens in tests
+
+`jwtTesting.token(claims, options)` of `@leyyo/security-jwt/testing` makes a token the attached
+provider accepts, in one line: signed with `SECURITY_JWT_SECRET`, with the first of the issuers
+and audiences, the first accepted `typ` (`at+jwt`), `sub` `test-user` unless the claims name one,
+valid for five minutes (`expiresIn`, `issuer`, `audience` change them; nvl-1036, security-t295):
+
+```ts
+import { jwtTesting } from '@leyyo/security-jwt/testing';
+
+const reply = await app().inject({
+  method: 'POST',
+  path: '/orders/o-1/confirm',
+  headers: { authorization: `Bearer ${await jwtTesting.token({ roles: ['manager'] })}` },
+});
+```
+
+It runs only in `test`, `development` and on a developer machine
+(`leyyo.security-jwt.testing.outside-tests`), needs an attached JWT provider
+(`leyyo.security-jwt.testing.no-provider`) and one that verifies with a secret: a provider that
+checks the key set of an identity provider takes no token a test signs
+(`leyyo.security-jwt.testing.no-secret`, security-t296); test its roles with the stand-in of
+`@leyyo/security/testing` instead.
+
 ## Settings
 
 Lists are separated by `;`. The key comes from `SECURITY_JWT_JWKS_URL` or, for HS256,
