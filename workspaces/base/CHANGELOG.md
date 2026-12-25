@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.58 (2026-12-25)
+
+security: field rules, facets, record markers and @FieldAccess hold in types made from a class (security-t379..t383)
+
 ## 2.0.57 (2026-12-25)
 
 security: the test of many rows has time enough under coverage

@@ -28,8 +28,10 @@ const MADE = /^~(partial|merge-patch|required|pick|omit|replace|intersection)\((
 
 /** The classes each class was made from or extends; the records of `types.json` never change. */
 let cache = new WeakMap<AnyClass, readonly AnyClass[]>();
+let knownCache = new WeakMap<AnyClass, readonly AnyClass[]>();
 testResets.register('leyyo.security.mapped-bases', () => {
   cache = new WeakMap();
+  knownCache = new WeakMap();
 });
 
 /** The parts of a text between the commas outside its brackets. */
@@ -86,10 +88,13 @@ export function checkKnown({ name }: RefNode, where: string): void {
   }
 }
 
-/** The classes of a type a record extends (`Omit<velo.Order, 'note'>`), aliases resolved. */
+/**
+ * The classes of a type a record extends (`Omit<velo.Order, 'note'>`), aliases resolved. `where`
+ * names it for the error of a type nothing defines; without it such a type is left out.
+ */
 function classesOfType(
   node: TypeNode,
-  where: string,
+  where: string | undefined,
   seen: ReadonlySet<string> = new Set(),
 ): readonly AnyClass[] {
   if (node.kind === 'intersection' || node.kind === 'union') {
@@ -113,7 +118,9 @@ function classesOfType(
   if (alias !== undefined) {
     return classesOfType(parseType(alias), where, new Set([...seen, node.name]));
   }
-  checkKnown(node, where);
+  if (where !== undefined) {
+    checkKnown(node, where);
+  }
   return [];
 }
 
@@ -126,25 +133,43 @@ function classesOfType(
 function basesOf(cls: AnyClass): readonly AnyClass[] {
   let bases = cache.get(cls);
   if (bases === undefined) {
-    const found = new Set<AnyClass>();
-    for (
-      let current: unknown = cls;
-      typeof current === 'function' && current !== Function.prototype;
-      current = Object.getPrototypeOf(current)
-    ) {
-      const key = contractNames.keyOfClass(current as AnyClass);
-      const own = key.startsWith('~')
-        ? classesOfKey(key)
-        : (typeRecords.find(key)?.extends ?? []).flatMap((entry) =>
-            classesOfType(parseType(entry), nameOf(current as AnyClass)),
-          );
-      own.forEach((base) => found.add(base));
-    }
-    found.delete(cls);
-    bases = [...found];
+    bases = readBases(cls, true);
     cache.set(cls, bases);
   }
   return bases;
+}
+
+/**
+ * `basesOf` for the field rules, which every answer asks: a parent nothing defines has no rules to
+ * give, so it is left out here instead of failing an answer without `@Authorize`.
+ */
+export function knownBasesOf(cls: AnyClass): readonly AnyClass[] {
+  let bases = knownCache.get(cls);
+  if (bases === undefined) {
+    bases = readBases(cls, false);
+    knownCache.set(cls, bases);
+  }
+  return bases;
+}
+
+function readBases(cls: AnyClass, isStrict: boolean): readonly AnyClass[] {
+  const found = new Set<AnyClass>();
+  for (
+    let current: unknown = cls;
+    typeof current === 'function' && current !== Function.prototype;
+    current = Object.getPrototypeOf(current)
+  ) {
+    const key = contractNames.keyOfClass(current as AnyClass);
+    const where = isStrict ? nameOf(current) : undefined;
+    const own = key.startsWith('~')
+      ? classesOfKey(key)
+      : (typeRecords.find(key)?.extends ?? []).flatMap((entry) =>
+          classesOfType(parseType(entry), where),
+        );
+    own.forEach((base) => found.add(base));
+  }
+  found.delete(cls);
+  return [...found];
 }
 
 /**

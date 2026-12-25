@@ -91,6 +91,15 @@ allow rule or a `@Facet` opens such a field; a key (`@Key` and its aliases) stay
 `@FieldAccess({ default: 'open' })` opens one class again. Deny is not the default: it would
 refuse the fields of every DTO that has no rules at all (security-t292 to security-t294).
 
+**Behaviour change (2026-12-25):** a type made from a class (`PickType(Employee, ...)`,
+`Partial<Employee>`, an interface that extends it) keeps the field rules, the facets and the record
+markers of the fields it has (security-t379, security-t381); before, it had none and `salary` went
+out to everybody. Its permissions are asked on the `@Resource` of the class that wrote them, unless
+the type has its own (security-t380). `@FieldAccess` holds in such a type too, though other
+decorators of a class stay behind: a `creditCents` hidden in `Account` is hidden in
+`PickType(Account, ...)`. In an `IntersectionType` each field follows the class it comes from, and a
+`@FieldAccess` of the type itself wins (security-t382, security-t383).
+
 ## Decorators
 
 | Kind           | Decorators                                                                                                             |

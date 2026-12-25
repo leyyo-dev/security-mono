@@ -23,6 +23,7 @@ import {
   type TypeNode,
 } from '@leyyo/core';
 import { facetResolution, facetsOf } from './facet-resolution.ts';
+import { knownBasesOf } from './mapped-bases.ts';
 import { permissionEvaluation, resourceOf, type PermissionScope } from './permission-evaluation.ts';
 import { securityArea } from './security-area.ts';
 import { SecurityProvider } from './security-provider.ts';
@@ -144,8 +145,9 @@ const fieldAccessDef = builtin('leyyo.security.FieldAccess', () =>
  * The default of the field rules of the class, over `SECURITY_FIELD_ACCESS_DEFAULT`:
  * `@FieldAccess({ default: 'deny' })` refuses every operation of a field that no `Can*` rule
  * allows, so a field added later (`creditCents`) is hidden and refused (403) until a rule allows
- * it; `{ default: 'open' }` opens a class again under an application that denies. A subclass
- * takes the default of its parent unless it says its own.
+ * it; `{ default: 'open' }` opens a class again under an application that denies. A subclass and
+ * a type made from the class (`PickType(Account, ...)`) take the default of the class unless they
+ * say their own.
  */
 export const FieldAccess = fieldAccessDef.factory((options: FieldAccessOptions) =>
   fieldAccessDef.decorate(options),
@@ -419,26 +421,27 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
 
   viewerOf(cls: AnyClass, caller?: AccessCaller): (field: string) => boolean {
     const rules = this.rulesOf(cls);
-    const isDeny = this._isDenyDefault(cls);
-    if (rules.size === 0 && !isDeny) {
+    const isDenied = this._deniedByDefault(cls);
+    if (rules.size === 0 && isDenied === undefined) {
       return () => true;
     }
-    const keys = isDeny ? this._keysOf(cls) : undefined;
+    const keys = isDenied === undefined ? undefined : this._keysOf(cls);
     const who = this._scopeOf(caller);
     return (field) => {
       if (keys?.has(field) === true) {
         return true;
       }
       const fieldRules = rules.get(field);
+      const isDeny = isDenied?.(field) === true;
       return fieldRules === undefined
         ? !isDeny
-        : this._allows(cls, fieldRules, 'view', who, isDeny);
+        : this._allows(cls, field, fieldRules, 'view', who, isDeny);
     };
   }
 
   mayHide(cls: AnyClass, field: string): boolean {
     const rules = this.rulesOf(cls).get(field);
-    if (this._isDenyDefault(cls) && !this._keysOf(cls).has(field)) {
+    if (this._deniedByDefault(cls)?.(field) === true && !this._keysOf(cls).has(field)) {
       return true;
     }
     return (
@@ -531,16 +534,17 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     const isWritten = (field: string): boolean =>
       Object.hasOwn(after, field) || (!at.isPatch && Object.hasOwn(before, field));
     const rules = this.rulesOf(cls);
-    const isDeny = this._isDenyDefault(cls);
+    const isDenied = this._deniedByDefault(cls);
     // Under a deny default every written field is checked, those without a rule too.
-    const fields = isDeny
-      ? new Set([
-          ...rules.keys(),
-          ...Object.keys(after),
-          ...(at.isPatch ? [] : Object.keys(before)),
-        ])
-      : rules.keys();
-    const keys = isDeny ? this._keysOf(cls) : undefined;
+    const fields =
+      isDenied !== undefined
+        ? new Set([
+            ...rules.keys(),
+            ...Object.keys(after),
+            ...(at.isPatch ? [] : Object.keys(before)),
+          ])
+        : rules.keys();
+    const keys = isDenied === undefined ? undefined : this._keysOf(cls);
     for (const field of fields) {
       if (!isWritten(field) || keys?.has(field) === true) {
         continue;
@@ -548,7 +552,14 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
       const op = at.opOf(before[field], after[field]);
       if (
         op !== undefined &&
-        !this._allows(cls, rules.get(field) ?? NO_RULES, op, at.who, isDeny)
+        !this._allows(
+          cls,
+          field,
+          rules.get(field) ?? NO_RULES,
+          op,
+          at.who,
+          isDenied?.(field) === true,
+        )
       ) {
         denied.push(`${at.path}${field}`);
       }
@@ -603,27 +614,48 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     }
   }
 
+  /**
+   * The resource the permissions of a field are about: the class's own `@Resource`, else that of the
+   * class it was made from, where the rules of the field were written. The rules come along without
+   * the decorators of their class, and a deny rule asked on no resource would match nobody.
+   */
+  private _resourceOf(cls: AnyClass, field: string): string | undefined {
+    // Each once: the records of types.json may extend each other in a circle.
+    const seen = new Set([cls]);
+    for (const current of seen) {
+      const resource = resourceOf(current);
+      if (resource !== undefined) {
+        return resource;
+      }
+      knownBasesOf(current)
+        .filter((base) => this.rulesOf(base).has(field))
+        .forEach((base) => seen.add(base));
+    }
+    return undefined;
+  }
+
   private _allows(
     cls: AnyClass,
+    field: string,
     rules: FieldRules,
     op: FieldOperation,
     caller: PermissionScope,
     isDeny = false,
   ): boolean {
+    const resource = this._resourceOf(cls, field);
     if (rules.facet !== undefined) {
       const scope = callScope();
       const isOpen = facetResolution.allows({
         facet: rules.facet,
         operation: op,
         cls,
-        resource: resourceOf(cls),
+        resource,
         scope: scope?.isActive === true ? scope : { find: () => undefined },
       });
       if (!isOpen) {
         return false;
       }
     }
-    const resource = resourceOf(cls);
     // As the rules of the endpoints decide them: the provider's answers, its defaults without one.
     const security = securityArea.find() ?? SecurityProvider.prototype;
     const holds = (rule: FieldAccessRule, isDeny: boolean): boolean =>
@@ -648,17 +680,48 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
   }
 
   /**
-   * Whether the fields of the class without an allow rule are denied: its `@FieldAccess` (its
-   * own, else its parent's), else `SECURITY_FIELD_ACCESS_DEFAULT`.
+   * Which fields of the class are denied without an allow rule; `undefined` when none is. The
+   * default is the class's `@FieldAccess` (its own, else its parent's), else that of the classes it
+   * was made from (`PickType(Account, ...)`), else `SECURITY_FIELD_ACCESS_DEFAULT`. Of several such
+   * classes a field follows the ones that have it; a field none of them has is denied when one of
+   * them denies, as in a subclass of it.
    */
-  private _isDenyDefault(cls: AnyClass): boolean {
+  private _deniedByDefault(cls: AnyClass): ((field: string) => boolean) | undefined {
+    const isDeny = this._defaultsOf(cls);
+    if (typeof isDeny === 'boolean') {
+      return isDeny ? () => true : undefined;
+    }
+    return isDeny;
+  }
+
+  private _defaultsOf(
+    cls: AnyClass,
+    seen: ReadonlySet<AnyClass> = new Set(),
+  ): boolean | ((field: string) => boolean) {
     const own = registry
       .decoratorsOf(cls, { def: fieldAccessDef })
       .find((e) => e.member === undefined);
-    const value =
-      (own?.options as FieldAccessOptions | undefined)?.default ??
-      (config.isLoaded ? config.get(SecurityConfig).fieldAccessDefault : 'open');
-    return value === 'deny';
+    if (own !== undefined) {
+      return (own.options as FieldAccessOptions).default === 'deny';
+    }
+    const inner = new Set([...seen, cls]);
+    const bases = knownBasesOf(cls)
+      // Each once: the records of types.json may extend each other in a circle.
+      .filter((base) => !inner.has(base))
+      .map((base) => ({ base, isDeny: this._defaultsOf(base, inner) }));
+    const [first] = bases;
+    if (first === undefined) {
+      return config.isLoaded && config.get(SecurityConfig).fieldAccessDefault === 'deny';
+    }
+    if (typeof first.isDeny === 'boolean' && bases.every((b) => b.isDeny === first.isDeny)) {
+      return first.isDeny;
+    }
+    const denies = (isDeny: boolean | ((field: string) => boolean), field: string): boolean =>
+      typeof isDeny === 'boolean' ? isDeny : isDeny(field);
+    return (field) => {
+      const holders = bases.filter((b) => fieldsOf(b.base).some((f) => f.name === field));
+      return (holders.length > 0 ? holders : bases).some((b) => denies(b.isDeny, field));
+    };
   }
 
   /** The key fields of the class (`@Key` and the decorators tagged `key`): never denied by default. */
