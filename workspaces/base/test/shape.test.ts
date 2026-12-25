@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { attachSecurity, httpFixture, invokeHandler } from './support.ts';
 import {
+  cast,
   defineShape,
   Field,
   Fqn,
@@ -50,6 +51,12 @@ interface PartPage {
   readonly pagination: { readonly limit: number; readonly offset: number; readonly total?: number };
 }
 
+/** The orders of a fleet; its plan is for buyers. */
+interface Fleet {
+  readonly orders: readonly PartOrder[];
+  readonly plan: string;
+}
+
 const RECORDS: Readonly<Record<string, TypeRecord>> = {
   'velo.parts.PartOrder': {
     fields: {
@@ -68,6 +75,9 @@ const RECORDS: Readonly<Record<string, TypeRecord>> = {
   'velo.parts.Page': {
     params: ['T'],
     fields: { items: { type: 'T[]' }, pagination: { type: 'object' } },
+  },
+  'velo.parts.Fleet': {
+    fields: { orders: { type: 'velo.parts.PartOrder[]' }, plan: { type: 'string' } },
   },
   'velo.parts.Loose': {
     fields: { id: { type: 'number' } },
@@ -114,6 +124,8 @@ defineShape<PartOrder>('velo.parts.PartOrder', {
   note: [DenyView({ group: ['contractors'] })],
 });
 
+defineShape<Fleet>('velo.parts.Fleet', { plan: [CanView({ role: ['buyer'] })] });
+
 // A policy named by the FQN of a shape: the shape class is made at its first use, later.
 @Policy('velo.parts.PartOrder')
 class PartOrderPolicy {
@@ -148,6 +160,14 @@ attachSecurity({
 });
 
 const { Api, Get } = httpFixture('shape-test');
+
+@Policy('velo.parts.Fleet')
+class FleetPolicy {
+  @Allow('read')
+  everyone(): boolean {
+    return true;
+  }
+}
 
 const ORDERS: readonly PartOrder[] = [
   { id: 1, buyerId: 'ada', cost: 40, note: 'rush' },
@@ -222,6 +242,13 @@ class PartApi {
   @Output('object[]')
   given(): readonly object[] {
     return ORDERS;
+  }
+
+  @Get('/parts/fleets/1')
+  @Authorize('read', { record: 'velo.parts.Fleet' })
+  @Output('any')
+  fleet(): unknown {
+    return cast({ orders: ORDERS, plan: 'q1' }, 'velo.parts.Fleet');
   }
 
   @Get('/parts/loose/1')
@@ -343,5 +370,17 @@ describe('policies of interface DTOs (shapes)', () => {
       }),
       'leyyo.security.policy.duplicate',
     );
+  });
+
+  test('[security-t359] a cast shape keeps its field rules when its list loses a denied record', async () => {
+    assert.equal(FleetPolicy.name, 'FleetPolicy');
+    const seen = await run('fleet', { userId: 'ada' });
+    assert.ok(seen.ok);
+    testMatch.like(seen.body, { orders: [{ id: 1 }, { id: 3 }] });
+    assert.deepEqual(Object.keys(seen.body as object), ['orders']);
+    testMatch.like(await run('fleet', { userId: 'ada', roles: ['buyer'] }), {
+      ok: true,
+      body: { plan: 'q1' },
+    });
   });
 });

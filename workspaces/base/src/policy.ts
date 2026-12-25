@@ -2,11 +2,13 @@ import {
   builtin,
   callScope,
   catalog,
-  classOfNode,
   container as globalContainer,
   defineCheck,
   defineInterceptor,
   DeveloperError,
+  extraModeOf,
+  fieldsOf,
+  fieldsOfNode,
   findByFqn,
   isValidFqn,
   logger,
@@ -18,6 +20,7 @@ import {
   setupError,
   toNode,
   typeRecords,
+  VIEW,
   type AnyClass,
   type Container,
   type DecoratorDef,
@@ -31,6 +34,22 @@ import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './se
 import { PolicyDeniedError } from './errors/policy-denied.error.ts';
 import { securityArea } from './security-area.ts';
 import { SUBJECT, subjectLoad } from './subject-load.ts';
+import {
+  classOf,
+  classOfName,
+  elementOf,
+  fieldNodeOf,
+  hasToJson,
+  isObjectType,
+  isPlain,
+  isWritable,
+  presentOf,
+  RecordShape,
+  RecordWalk,
+  askAll,
+  type AbsentFields,
+} from './record-walk.ts';
+import { policedClassesOf } from './mapped-bases.ts';
 
 /**
  * Record-level authorization. The security checks answer "may the caller call this endpoint";
@@ -225,11 +244,6 @@ function findPolicy(recordClass: AnyClass): AnyClass | undefined {
     cls = Object.getPrototypeOf(cls);
   }
   return undefined;
-}
-
-/** The class of a type node that names one: a class with the FQN, or the class of the shape. */
-function classOfName(node: TypeNode): AnyClass | undefined {
-  return node.kind === 'ref' ? classOfNode(node) : undefined;
 }
 
 /**
@@ -624,8 +638,8 @@ lifecycleExtensions.add({
 /** Options of `@Authorize`. */
 export interface AuthorizeOptions {
   /**
-   * A list result: `filter` (default) drops the records the caller may not see, `deny` answers
-   * 403 when one of them is denied.
+   * A list result: `filter` (default) drops the records the caller may not see, and the ones that
+   * hold such a record in a single field; `deny` answers 403 when one of them is denied.
    */
   readonly list?: 'filter' | 'deny';
   /**
@@ -633,6 +647,16 @@ export interface AuthorizeOptions {
    * plain objects and its output type names no record with a policy.
    */
   readonly record?: PolicyRecord;
+  /**
+   * Keys of a record, or of a list answer beside `items`, that go out unchecked:
+   * `{ record: Order, others: ['owner'] }`. A field the record class names is vouched for by the
+   * handler: whatever is in it goes out, instances of a class with a policy too. A key the class
+   * does not name is said to hold no record, though what is in it looks like one: an instance of
+   * a class with a policy in it is still refused, and a value nested deeper than 8 levels. Only
+   * for the records of the answer, not for the ones inside them: vouch for the field that leads
+   * there.
+   */
+  readonly others?: readonly string[];
 }
 
 interface AuthorizeSpec extends AuthorizeOptions {
@@ -665,22 +689,6 @@ function uncounted(pagination: object, read: number): object {
   }
   const offset = typeof rest.offset === 'number' ? rest.offset : 0;
   return { ...rest, more: offset + read < total };
-}
-
-/** The records of a list the caller may see (`filter`), or all of them, or a 403 (`deny`). */
-async function authorizeList(
-  view: PolicyView<object>,
-  spec: AuthorizeSpec,
-  records: readonly object[],
-  subject: PolicySubject | undefined,
-): Promise<object[]> {
-  if ((spec.list ?? 'filter') === 'filter') {
-    return view.filter(spec.action, records, subject);
-  }
-  for (const record of records) {
-    await view.authorize(spec.action, record, subject);
-  }
-  return [...records];
 }
 
 /** The output type of each handler that `@Authorize` read, by host class and method. */
@@ -751,10 +759,43 @@ function policyRecordOfNode(node: TypeNode, depth = 0): AnyClass | undefined {
   }
 }
 
-/** Whether the record is a plain object (a row, an interface DTO), not an instance of a class. */
-function isPlain(record: object): boolean {
-  const proto = Object.getPrototypeOf(record) as object | null;
-  return proto === null || proto === Object.prototype;
+/** The type of the items of a list type (`Order[]`, `List<Order>`). */
+function itemOf(node: TypeNode): TypeNode | undefined {
+  return node.kind === 'array' || (node.kind === 'ref' && ['Array', 'List'].includes(node.name))
+    ? elementOf(node)
+    : undefined;
+}
+
+/**
+ * The type the output casts a record of the answer to: the output type itself, the item of its
+ * list, or of the `items` of its page for a list answer (`isPage`). A class with `items` of its
+ * own (an order and its lines) is no page of them.
+ */
+function castNodeOf(ctx: HandlerContext, isPage: boolean): TypeNode | undefined {
+  const output = outputNodeOf(ctx.host, ctx.member);
+  const types = output === null ? [] : presentOf(output);
+  const [node] = types;
+  if (node === undefined || types.length > 1) {
+    return undefined;
+  }
+  if (!isPage) {
+    return itemOf(node) ?? node;
+  }
+  const cls = classOfName(node);
+  const items = fieldsOfNode(node)?.find((f) => f.name === 'items');
+  return cls === undefined || items === undefined
+    ? undefined
+    : itemOf(fieldNodeOf(items, cls, node));
+}
+
+/**
+ * Whether the output of a handler drops every key a record class does not name: its type is that
+ * class itself, its list, or its page for a list answer (`isPage`), and the class keeps no
+ * undeclared key.
+ */
+function dropsUnnamed(ctx: HandlerContext, cls: AnyClass, isPage: boolean): boolean {
+  const record = castNodeOf(ctx, isPage);
+  return record !== undefined && classOfName(record) === cls && extraModeOf(cls) !== 'allow';
 }
 
 /**
@@ -781,6 +822,589 @@ function authorizeViewOf(ctx: HandlerContext, spec: AuthorizeSpec): PolicyView<o
       return records.filter((_r, index) => allowed[index] === true);
     },
   };
+}
+
+/** Whether a value gives its items one by one: a list, a set, a map, a generator; never a text. */
+function isIterable(value: object): boolean {
+  return Symbol.iterator in value || Symbol.asyncIterator in value;
+}
+
+const MAX_ANSWER_DEPTH = 8;
+
+function isPoliced(cls: AnyClass): boolean {
+  return findPolicy(cls) !== undefined;
+}
+
+/** Whether the value is an instance of a class with a policy. */
+function hasOwnPolicy(value: object): boolean {
+  const cls = classOf(value);
+  return cls !== undefined && isPoliced(cls);
+}
+
+/** A record as its rules find it: what they read of its absent fields is noted. */
+function noting(record: object, { names, read }: AbsentFields): object {
+  const note = (key: string | symbol): void => {
+    if (typeof key === 'string' && names.has(key)) {
+      read.add(key);
+    }
+  };
+  return new Proxy(record, {
+    get: (target, key, receiver): unknown => {
+      note(key);
+      return Reflect.get(target, key, receiver);
+    },
+    has: (target, key) => {
+      note(key);
+      return Reflect.has(target, key);
+    },
+    getOwnPropertyDescriptor: (target, key) => {
+      note(key);
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+    // A copy or a list of its keys lacks each of them.
+    ownKeys: (target) => {
+      names.forEach(note);
+      return Reflect.ownKeys(target);
+    },
+  });
+}
+
+/** Finds what may be a record of one class in the parts of an answer `@Authorize` does not check. */
+class RecordSearch {
+  /** The names of the fields of the class. */
+  readonly fields: ReadonlySet<string>;
+  private readonly _shape: RecordShape | undefined;
+
+  /** Without a class only an instance of a class with a policy is known as a record. */
+  constructor(private readonly _cls: AnyClass | undefined) {
+    this._shape = _cls === undefined ? undefined : new RecordShape(_cls);
+    this.fields = this._shape?.fields ?? new Set();
+  }
+
+  /**
+   * Whether a value holds a record, itself or at any depth, told item by item by what of it leaves:
+   * the answer of its `toJSON`, else its own values, whatever its class. An instance of a class with
+   * a policy is a record too. With `isNamed` the developer said the value holds none (`others`), so
+   * an object is no longer told by its fields.
+   */
+  isIn(value: unknown, isNamed: boolean): boolean {
+    return this._isIn(value, isNamed, 0, new Set());
+  }
+
+  private _isIn(
+    value: unknown,
+    isNamed: boolean,
+    depth: number,
+    seen: Set<object>,
+    isWritten = false,
+  ): boolean {
+    if (!isWritable(value) || ArrayBuffer.isView(value)) {
+      return false;
+    }
+    if (depth > MAX_ANSWER_DEPTH) {
+      // Deeper than any answer: refused, never passed unread.
+      return true;
+    }
+    const own = classOf(value);
+    if (
+      (this._cls !== undefined && value instanceof this._cls) ||
+      (own !== undefined && policedClassesOf(own, isPoliced).length > 0)
+    ) {
+      return true;
+    }
+    const isInside = (item: unknown): boolean => this._isIn(item, isNamed, depth + 1, seen);
+    if (!isWritten && hasToJson(value)) {
+      // JSON asks once: of the answer its own values leave.
+      if (this._isIn(value.toJSON(''), isNamed, depth + 1, seen, true)) {
+        return true;
+      }
+      // An output other than `object` sends its own fields all the same.
+    }
+    if (seen.has(value)) {
+      return false;
+    }
+    seen.add(value);
+    if (Array.isArray(value) || value instanceof Set || value instanceof Map) {
+      return [...value.values()].some(isInside);
+    }
+    if (isIterable(value) && this._cls !== undefined && !isNamed) {
+      // Could only be told by reading it.
+      return true;
+    }
+    return (
+      (!isNamed && this._shape?.isRecord(value) === true) || Object.values(value).some(isInside)
+    );
+  }
+}
+
+/** The error of an answer that holds records where `@Authorize` does not check them. */
+function unknownWrapper(
+  ctx: HandlerContext,
+  cls: AnyClass | undefined,
+  answer: object,
+  message: string,
+  fix?: string,
+): DeveloperError {
+  const record = cls === undefined ? undefined : nameOf(cls);
+  return new DeveloperError(
+    'leyyo.security.policy.unknown-wrapper',
+    `@Authorize cannot check the answer of ${nameOf(ctx.host)}.${ctx.member}: ${message}`,
+    {
+      host: nameOf(ctx.host),
+      member: ctx.member,
+      ...(record === undefined ? {} : { record }),
+      keys: Object.keys(answer),
+      hint: 'A list is an array, a Set, a Map, a stream or { items, pagination }, of the records themselves; a record anywhere else (in another wrapper, in a key the record class does not name, in a key beside items) would go out unchecked. An object of any class, or what its toJSON answers, counts as a record when it has every required field of the record class, or one that a field rule can hide.',
+      fix:
+        fix ??
+        `When the key holds no record, name it: { record: ${record ?? 'Order'}, others: ['owner'] }. When the answer is a record with more in it, give its own class as the record, { record: ${record ?? 'Order'}Detail }, or add the field to ${record ?? 'the record class'}; the policies check the records in a field the class names. Otherwise answer { items, pagination } (pagination: {} for a list that is not paged) or the array, or check the records in the handler with policy.for(...).filter(...) and leave @Authorize out.`,
+    },
+  );
+}
+
+/** The record class of a handler's answer: the one given, else the one its output type names. */
+function recordClassOf(ctx: HandlerContext, spec: AuthorizeSpec): AnyClass | undefined {
+  if (spec.record !== undefined) {
+    return typeof spec.record === 'string' ? recordClassOfFqn(spec.record) : spec.record;
+  }
+  const node = outputNodeOf(ctx.host, ctx.member);
+  return node === null ? undefined : policyRecordOfNode(node);
+}
+
+/**
+ * Refuses a list answer with a record in another key than `items` (`{ items, pagination, first }`).
+ * @throws {DeveloperError} `leyyo.security.policy.unknown-wrapper`.
+ */
+function refuseHidden(ctx: HandlerContext, spec: AuthorizeSpec, answer: object): void {
+  const others = Object.entries(answer).filter(([key]) => key !== 'items');
+  const cls = recordClassOf(ctx, spec);
+  const search = new RecordSearch(cls);
+  const hiding = others.find(([key, value]) =>
+    search.isIn(value, spec.others?.includes(key) === true),
+  );
+  if (hiding !== undefined) {
+    throw unknownWrapper(ctx, cls, answer, `its key ${hiding[0]}, beside items, holds a record`);
+  }
+}
+
+/**
+ * Refuses a result, or an element of one, that is no record but wraps some (`{ items, total }`,
+ * `{ data: [...] }`, `{ parcel }`, a list in a list): checked as one record, its fields would answer
+ * no rule and the records in it would go out unchecked. Told by the fields of the record class: none
+ * of them is in the result, or a key the class does not name holds records. An instance of the class
+ * is a record, but one with such a key is refused too. A class without fields says nothing but of
+ * iterables, and a key that the output drops is not searched.
+ * @throws {DeveloperError} `leyyo.security.policy.unknown-wrapper`.
+ */
+function refuseWrapper(
+  ctx: HandlerContext,
+  spec: AuthorizeSpec,
+  result: unknown,
+  isPage: boolean,
+): void {
+  if (typeof result !== 'object' || result === null) {
+    // The policy refuses a value that is no object.
+    return;
+  }
+  const given = recordClassOf(ctx, spec);
+  // Without { record }, an instance is checked by its own class.
+  const cls =
+    spec.record !== undefined ||
+    isPlain(result) ||
+    isIterable(result) ||
+    (given !== undefined && result instanceof given)
+      ? given
+      : classOf(result);
+  if (cls === undefined) {
+    return;
+  }
+  const isRecord = result instanceof cls;
+  if (!isRecord && (isIterable(result) || hasOwnPolicy(result))) {
+    throw unknownWrapper(ctx, cls, result, `it is no ${nameOf(cls)} and no list of them`);
+  }
+  const search = new RecordSearch(cls);
+  if (search.fields.size === 0) {
+    return;
+  }
+  // A subclass names its own fields too.
+  const own = isRecord ? classOf(result) : undefined;
+  const named =
+    own === undefined || own === cls ? search.fields : new Set(fieldsOf(own).map((f) => f.name));
+  const entries = Object.entries(result);
+  if (!isRecord && entries.length > 0 && entries.every(([key]) => !named.has(key))) {
+    throw unknownWrapper(ctx, cls, result, `it is no ${nameOf(cls)} and no list of them`);
+  }
+  const unnamed = entries.filter(([key]) => !named.has(key));
+  if (unnamed.length === 0 || dropsUnnamed(ctx, cls, isPage)) {
+    return;
+  }
+  const hiding = unnamed.find(([key, value]) =>
+    search.isIn(value, spec.others?.includes(key) === true),
+  );
+  if (hiding !== undefined) {
+    throw unknownWrapper(
+      ctx,
+      cls,
+      result,
+      `its key ${hiding[0]}, which ${nameOf(cls)} does not name, holds a record`,
+    );
+  }
+}
+
+/** The option with which a handler vouches for a field, by the path of a record in it. */
+function vouching(field: string): string {
+  return `others: ['${/^[^.[]*/.exec(field)?.[0] ?? field}']`;
+}
+
+/** A denied record in a field of a record of an answer, for the developer. */
+function fieldDenial(
+  where: string,
+  action: string,
+  cls: AnyClass,
+  field: string,
+  read: readonly string[],
+): { readonly policy: string; readonly hint: string; readonly fix: string } {
+  const name = nameOf(policy.policyOf(cls));
+  const reason =
+    read.length === 0
+      ? ''
+      : `A rule of ${name} reads ${read.join(', ')}, which the record in ${field} does not hold: the type of the field was made from ${nameOf(cls)}, and a rule never decides on what a type leaves out. `;
+  return {
+    policy: name,
+    hint: `${reason}@Authorize checks the records in the fields of a record too: a denied one is dropped from a list; in a single field it takes the nearest entry of a list above it out, and refuses the answer when there is none (or under list: 'deny').`,
+    fix: `Load into ${field} of ${where} only what the caller may see, answer a DTO without it, give ${name} an @Allow('${action}') rule that fits, or vouch for the field in the handler: ${vouching(field)}.`,
+  };
+}
+
+/**
+ * The refusal of an answer that holds a denied record in a field. The `$` params stay on the server:
+ * the caller learns of no record there.
+ */
+function fieldDenied(
+  where: string,
+  action: string,
+  cls: AnyClass,
+  field: string,
+  read: readonly string[],
+): Error {
+  const { policy: name, hint, fix } = fieldDenial(where, action, cls, field, read);
+  securityLog.info('access denied', { action, policy: name, field, fix });
+  return new PolicyDeniedError({ action, policy: name, $field: field, $hint: hint, $fix: fix });
+}
+
+/** The view an output names (`@Output(Order, { view: 'full' })`). */
+function outputViewOf(ctx: HandlerContext): string | undefined {
+  const declared = registry.decoratorsOf(ctx.host, {
+    member: ctx.member,
+    def: registry.get(Output),
+  })[0];
+  return (declared?.options as { readonly view?: string } | undefined)?.view;
+}
+
+/** The check of the records of one answer, whatever holds them. */
+class AnswerCheck {
+  private readonly _view: PolicyView<object>;
+  private readonly _subject: PolicySubject | undefined;
+  private readonly _cls: AnyClass | undefined;
+
+  /** The decisions made so far, by policy class and record, so a record met again is not asked. */
+  private _decisions = new Map<AnyClass, Map<object, Promise<boolean>>>();
+  /** What was logged of the records left out, one of each kind. */
+  private readonly _logged = new Set<string>();
+
+  constructor(
+    private readonly _ctx: HandlerContext,
+    private readonly _spec: AuthorizeSpec,
+  ) {
+    this._view = authorizeViewOf(_ctx, _spec);
+    this._subject = _ctx.find(SUBJECT);
+    this._cls = recordClassOf(_ctx, _spec);
+  }
+
+  /**
+   * What of a result, or of an element of one, leaves: the answer of its `toJSON`, which is then
+   * checked and sent itself, so it is asked once. A record, of the class or with a policy of its
+   * own, stays: its fields are checked.
+   * @throws {DeveloperError} `leyyo.security.policy.unknown-wrapper` for a DTO with a `toJSON`: its
+   * field rules and pipes need the instance.
+   */
+  leaving(result: unknown): unknown {
+    let leaving = result;
+    for (let depth = 0; depth <= MAX_ANSWER_DEPTH; depth++) {
+      if (
+        !isWritable(leaving) ||
+        (this._cls !== undefined && leaving instanceof this._cls) ||
+        hasOwnPolicy(leaving) ||
+        !hasToJson(leaving)
+      ) {
+        return leaving;
+      }
+      const cls = classOf(leaving);
+      if (cls !== undefined && fieldsOf(cls).length > 0) {
+        throw unknownWrapper(
+          this._ctx,
+          this._cls,
+          leaving,
+          `what the toJSON of ${nameOf(cls)} answers cannot be read before it is sent`,
+          'Leave toJSON out of the DTO (its fields and their pipes say what is sent), or answer the record itself or a plain object.',
+        );
+      }
+      const written = leaving.toJSON('');
+      if (written === leaving) {
+        return leaving;
+      }
+      leaving = written;
+    }
+    throw unknownWrapper(
+      this._ctx,
+      this._cls,
+      {},
+      'its toJSON answers another toJSON, again and again',
+    );
+  }
+
+  /** One record: allowed, with the records in its fields, or a 403. */
+  async one(record: object): Promise<object> {
+    refuseWrapper(this._ctx, this._spec, record, false);
+    await this._authorize(record);
+    const leaving = (await this._leavingOf([record], false, false)).get(record);
+    if (leaving === undefined) {
+      // Never reached: a single record that cannot leave is refused.
+      throw new PolicyDeniedError({ action: this._spec.action });
+    }
+    return leaving;
+  }
+
+  /**
+   * The records of a list the caller may see, or a 403 (`list: 'deny'`); `isPage` for the items of
+   * a list answer.
+   */
+  async list(given: readonly unknown[], isPage = false): Promise<object[]> {
+    const records = given.map((r) => this.leaving(r)) as readonly object[];
+    const leaving = await this._list(records, isPage);
+    return records.flatMap((r) => leaving.get(r) ?? []);
+  }
+
+  async set(records: ReadonlySet<unknown>): Promise<ReadonlySet<unknown>> {
+    return new Set(await this.list([...records]));
+  }
+
+  async map(records: ReadonlyMap<unknown, unknown>): Promise<ReadonlyMap<unknown, unknown>> {
+    const given = [...records].map(([key, r]) => [key, this.leaving(r) as object] as const);
+    const leaving = await this._list(
+      given.map(([, record]) => record),
+      false,
+    );
+    return new Map(
+      given.flatMap(([key, r]) => {
+        const sent = leaving.get(r);
+        return sent === undefined ? [] : [[key, sent] as const];
+      }),
+    );
+  }
+
+  /** What leaves of each record of a list the caller may see. */
+  private async _list(
+    records: readonly object[],
+    isPage: boolean,
+  ): Promise<ReadonlyMap<object, object>> {
+    for (const record of records) {
+      refuseWrapper(this._ctx, this._spec, record, isPage);
+    }
+    // A stream may fill one object again for each record, so no decision outlives its list.
+    this._decisions = new Map();
+    if (this._isFiltering) {
+      const allowed = new Set<object>();
+      await askAll(records, async (record) => {
+        if (await this._can(record)) {
+          allowed.add(record);
+        }
+      });
+      return this._leavingOf(
+        records.filter((r) => allowed.has(r)),
+        isPage,
+        true,
+      );
+    }
+    for (const record of records) {
+      await this._authorize(record);
+    }
+    return this._leavingOf(records, isPage, true);
+  }
+
+  private get _isFiltering(): boolean {
+    return (this._spec.list ?? 'filter') === 'filter';
+  }
+
+  /**
+   * What leaves of allowed records, by the record: the records in their fields are checked too. A
+   * record of a list (`isList`) that cannot leave without a denied one is missing.
+   */
+  private async _leavingOf(
+    records: readonly object[],
+    isPage: boolean,
+    isList: boolean,
+  ): Promise<ReadonlyMap<object, object>> {
+    const distinct = [...new Set(records)];
+    const { action } = this._spec;
+    const where = `${nameOf(this._ctx.host)}.${this._ctx.member}`;
+    const output = outputNodeOf(this._ctx.host, this._ctx.member);
+    const walk = new RecordWalk({
+      record: this._cls,
+      view: this._ctx.find(VIEW) ?? outputViewOf(this._ctx),
+      vouched: this._spec.others ?? [],
+      isFiltering: this._isFiltering,
+      isWhole: output !== null && isObjectType(output),
+      hasPolicy: isPoliced,
+      isAllowed: (cls, record, absent) =>
+        absent === undefined ? this._decide(cls, record) : this._decideWithout(cls, record, absent),
+      denied: (cls, field, read) => fieldDenied(where, action, cls, field, read),
+      leftOut: (cls, field, read) => {
+        const { policy: name, fix } = fieldDenial(where, action, cls, field, read);
+        this._logOnce('access denied: an entry of a list is left out for a record in it', {
+          action,
+          policy: name,
+          field,
+          fix,
+        });
+      },
+      tooDeep: (field) =>
+        unknownWrapper(
+          this._ctx,
+          this._cls,
+          {},
+          `${field} is nested deeper than 64 levels`,
+          `Load fewer levels into ${field}, answer a DTO without it, or vouch for it: ${vouching(field)}.`,
+        ),
+    });
+    const leaving = await walk.leaving(distinct, castNodeOf(this._ctx, isPage), isList);
+    return new Map(
+      distinct.flatMap((r, index) => {
+        const sent = leaving[index];
+        return sent === undefined ? [] : [[r, sent] as const];
+      }),
+    );
+  }
+
+  /** Logs what is left out of a list once for an answer, not for each row. */
+  private _logOnce(message: string, fields: Readonly<Record<string, unknown>>): void {
+    const kind = JSON.stringify([message, fields]);
+    if (!this._logged.has(kind)) {
+      this._logged.add(kind);
+      securityLog.info(message, fields);
+    }
+  }
+
+  /** The class whose policy decides a record of the answer. */
+  private _classOf(record: object): AnyClass | undefined {
+    return this._spec.record !== undefined || isPlain(record) ? this._cls : classOf(record);
+  }
+
+  private _can(record: object): Promise<boolean> {
+    // A value that is no object is refused by the policy.
+    const cls = isWritable(record) ? this._classOf(record) : undefined;
+    return cls === undefined
+      ? this._view.can(this._spec.action, record, this._subject)
+      : this._decide(cls, record);
+  }
+
+  private async _authorize(record: object): Promise<void> {
+    if (await this._can(record)) {
+      return;
+    }
+    const { action } = this._spec;
+    const denied = { action, policy: nameOf(policy.policyOf(this._classOf(record) ?? Object)) };
+    securityLog.info('access denied', denied);
+    throw new PolicyDeniedError(denied);
+  }
+
+  private _decide(cls: AnyClass, record: object): Promise<boolean> {
+    const policyClass = policy.policyOf(cls);
+    let decisions = this._decisions.get(policyClass);
+    if (decisions === undefined) {
+      decisions = new Map();
+      this._decisions.set(policyClass, decisions);
+    }
+    let decision = decisions.get(record);
+    if (decision === undefined) {
+      decision = policy.for(cls).can(this._spec.action, record, this._subject);
+      decisions.set(record, decision);
+    }
+    return decision;
+  }
+
+  /** Decides a record that lacks fields of its class: denied when a rule reads one of them. */
+  private async _decideWithout(
+    cls: AnyClass,
+    record: object,
+    absent: AbsentFields,
+  ): Promise<boolean> {
+    const { action } = this._spec;
+    let isAllowed = false;
+    try {
+      isAllowed = await policy.for(cls).can(action, noting(record, absent), this._subject);
+    } catch (e) {
+      // A rule may fail on the field it did not find.
+      if (absent.read.size === 0) {
+        throw e;
+      }
+    }
+    if (absent.read.size === 0) {
+      return isAllowed;
+    }
+    this._logOnce('access denied: a rule reads a field the record does not hold', {
+      action,
+      policy: nameOf(policy.policyOf(cls)),
+      record: nameOf(cls),
+      absent: [...absent.read],
+    });
+    return false;
+  }
+
+  /**
+   * The records of a stream, each checked when it is read. The source is asked and closed as the
+   * reader asks and closes, also by a reader that leaves before its first record.
+   */
+  stream(source: AsyncIterable<unknown>): AsyncIterable<unknown> {
+    return {
+      [Symbol.asyncIterator]: (): AsyncIterator<unknown> => {
+        const records = source[Symbol.asyncIterator]();
+        let isRead = false;
+        const close = async (): Promise<IteratorResult<unknown>> => {
+          const { destroy } = source as { readonly destroy?: unknown };
+          if (!isRead && typeof destroy === 'function') {
+            // The iterator of a Node stream nobody read has not begun, so its end closes nothing.
+            destroy.call(source);
+          }
+          await records.return?.();
+          return { done: true, value: undefined };
+        };
+        return {
+          next: async () => {
+            isRead = true;
+            for (;;) {
+              const step = await records.next();
+              if (step.done === true) {
+                return step;
+              }
+              let allowed: object[];
+              try {
+                allowed = await this.list([step.value]);
+              } catch (e) {
+                // The answer ends here; the source would stay open.
+                await close();
+                throw e;
+              }
+              if (allowed.length > 0) {
+                return { done: false, value: allowed[0] };
+              }
+            }
+          },
+          return: close,
+        };
+      },
+    };
+  }
 }
 
 const authorizeDef = builtin('leyyo.security.Authorize', () =>
@@ -815,20 +1439,23 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
         }
       },
       callback: async (ctx: HandlerContext, spec: AuthorizeSpec, call: () => Promise<unknown>) => {
-        const result = await call();
+        const answer = await call();
+        if (answer === undefined || answer === null) {
+          return answer;
+        }
+        const check = new AnswerCheck(ctx, spec);
+        const result = check.leaving(answer);
         if (result === undefined || result === null) {
           return result;
         }
-        // The engine refuses values that are not objects.
-        const view = authorizeViewOf(ctx, spec);
-        const subject = ctx.find(SUBJECT);
         if (Array.isArray(result)) {
-          return authorizeList(view, spec, result as unknown[] as object[], subject);
+          return check.list(result);
         }
         if (isListEnvelope(result)) {
+          refuseHidden(ctx, spec, result);
           // A filter after the read cannot correct `total` (other pages are not read), so the
           // answer says `more` instead; @AuthorizeQuery filters in the query and keeps `total`.
-          const items = await authorizeList(view, spec, result.items as object[], subject);
+          const items = await check.list(result.items, true);
           return Object.assign(
             Object.create(Object.getPrototypeOf(result) as object | null),
             result,
@@ -838,8 +1465,17 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
             },
           ) as unknown;
         }
-        await view.authorize(spec.action, result, subject);
-        return result;
+        if (result instanceof Set) {
+          return check.set(result);
+        }
+        if (result instanceof Map) {
+          return check.map(result);
+        }
+        if (typeof result === 'object' && Symbol.asyncIterator in result) {
+          return check.stream(result as AsyncIterable<unknown>);
+        }
+        // The engine refuses values that are not objects.
+        return check.one(result);
       },
     }),
   ),
@@ -847,7 +1483,8 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
 
 /**
  * Checks the handler's result with its policy: a record must be allowed (403 otherwise), a list
- * is filtered (or denied as a whole with `list: 'deny'`). A list answer `{ items, pagination }`
+ * is filtered (or denied as a whole with `list: 'deny'`), also a `Set`, the values of a `Map` and the
+ * records of a stream, each when it is read. A list answer `{ items, pagination }`
  * is a list too: its `items` are checked and its `pagination` answers without `total`, with
  * `more` instead, since `total` would count the records the caller may not see and a filter
  * after the read cannot know the other pages. For an exact `total`, filter in the query with
@@ -856,7 +1493,15 @@ const authorizeDef = builtin('leyyo.security.Authorize', () =>
  * check the record before the handler there with `@AuthorizeRecord`. Needs the subject
  * (`@LoadSubject`). A record is checked by its class; a plain object (an interface DTO, a row) by
  * the record its output type names (`@Output('velo.OrderDto[]')`, `Page<OrderDto>`, or the
- * signature in `types.json`), or by `record` of the options.
+ * signature in `types.json`), or by `record` of the options. `others` names the keys that hold no
+ * record though what is in them looks like one, and the fields the handler vouches for.
+ *
+ * The records in the fields of a record are checked too, at any depth (`parent`, `children`, an
+ * `owner` with a policy of its own, a field typed `unknown`), each by the policy of its own class,
+ * for the same action. A denied one is dropped from a list, a set, a map or a dictionary, in a copy
+ * of what holds it. One in a single field or a tuple takes out the nearest entry of a list above it,
+ * also of the list of the answer: an order with a denied `owner` is dropped from the orders. With no
+ * such entry (a single record), or with `list: 'deny'`, the answer is refused (403). What the output drops or hides is not checked.
  */
 export const Authorize = authorizeDef.factory((action: string, options: AuthorizeOptions = {}) =>
   authorizeDef.decorate({ ...options, action }),

@@ -391,7 +391,12 @@ class PassportSignInImpl implements PassportSignIn {
     for (const part of (request.headers['cookie'] ?? '').split(';')) {
       const index = part.indexOf('=');
       if (index > 0 && part.slice(0, index).trim() === name) {
-        return decodeURIComponent(part.slice(index + 1).trim());
+        try {
+          return decodeURIComponent(part.slice(index + 1).trim());
+        } catch {
+          // `%zz`: not a value this library wrote; as if it were not there.
+          return undefined;
+        }
       }
     }
     return undefined;

@@ -290,6 +290,10 @@ list(): Order[] { ... }
   below checks the record first.
 - A `{ items, pagination }` answer says `more` instead of `total`, which would count the records
   the caller may not see; where an exact `total` is needed, `@AuthorizeQuery` below.
+- The records in the fields of a record are checked too, each by its own policy: a denied one is
+  dropped from a list, and one in a single field takes the nearest entry of a list with it: an order
+  whose `owner` the caller may not see is missing from the orders. A single order with such an owner
+  is a 403 (security-t347, security-t348, security-t367).
 - A `@Policy` class has its own stereotype (`policy`), so it is told apart from services.
 
 **security-u20**

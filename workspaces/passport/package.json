@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-passport",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Federated sign-in of the Leyyo security: Passport strategies by name on the HTTP requests of a Leyyo server, with the sign-in state in an encrypted cookie",
   "keywords": [
     "leyyo",

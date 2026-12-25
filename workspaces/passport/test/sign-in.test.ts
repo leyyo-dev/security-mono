@@ -111,6 +111,22 @@ afterEach(() => {
   passportSignIn.$testReset();
 });
 
+describe('the state cookie', () => {
+  test('[security-t328] a cookie that cannot be decoded is as good as none', async () => {
+    passportSignIn.configure({ secret: SECRET });
+    passportSignIn.use(
+      'hand',
+      strategyOf(function () {
+        this['pass']?.();
+      }),
+    );
+    const { result } = await signIn('hand');
+    for (const cookie of ['leyyo-sign-in=%zz', '__Host-leyyo-sign-in=%zz', 'leyyo-sign-in=%']) {
+      testMatch.same((await signIn('hand', { cookie })).result, result);
+    }
+  });
+});
+
 describe('passportSignIn.use', () => {
   test('[security-t274] strategies by name: kebab-case, once, an object with authenticate; unknown names and calls without HTTP are developer errors', async () => {
     const hand = strategyOf(function () {

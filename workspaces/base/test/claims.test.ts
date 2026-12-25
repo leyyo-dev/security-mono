@@ -6,6 +6,7 @@ import {
   AllowClaim,
   Authenticate,
   CheckClaim,
+  claimsMappers,
   claimTexts,
   DenyClaim,
   RequireClaim,
@@ -99,6 +100,57 @@ describe('claim rules', () => {
   });
 });
 
+@Api()
+@Authenticate()
+class DottedApi {
+  @Get('/country')
+  @DenyClaim('https://acme.example/address.country', 'XX')
+  @Output('string')
+  country(): string {
+    return 'in';
+  }
+
+  @Get('/deep')
+  @RequireClaim('org.unit.v2.code')
+  @Output('string')
+  deep(): string {
+    return 'in';
+  }
+}
+
+describe('a nested value of a claim whose name has dots', () => {
+  test('[security-t318] the longest name a claim has is taken first, at every level', async () => {
+    testMatch.like(
+      await run('country', { 'https://acme.example/address': { country: 'XX' } }, DottedApi),
+      { status: 403, body: { name: 'leyyo.security.ClaimDeniedError' } },
+    );
+    testMatch.like(
+      await run('country', { 'https://acme.example/address': { country: 'TR' } }, DottedApi),
+      { ok: true },
+    );
+    testMatch.like(await run('deep', { org: { 'unit.v2': { code: 1 } } }, DottedApi), {
+      ok: true,
+    });
+    // A longer name without the rest of the path does not hide the value of a shorter one.
+    testMatch.like(
+      await run('deep', { 'org.unit': 'x', org: { unit: { v2: { code: 1 } } } }, DottedApi),
+      { ok: true },
+    );
+    testMatch.like(await run('deep', { org: { unit: { v2: {} } } }, DottedApi), {
+      status: 403,
+    });
+  });
+
+  test('[security-t319] a claims mapper reads the same paths, and never an inherited name', () => {
+    const mapper = claimsMappers.paths({ roles: 'https://acme.example/access.roles' });
+    testMatch.like(mapper({ 'https://acme.example/access': { roles: ['editor'] } }), {
+      roles: ['editor'],
+    });
+    const name = claimsMappers.paths({ roles: 'constructor.name' });
+    assert.equal(JSON.stringify(name({})).includes('Object'), false);
+  });
+});
+
 describe('claim texts', () => {
   test('[security-t37] a text alone or the texts of a list; empty texts and other types are left out', () => {
     testMatch.same(claimTexts.of('a'), ['a']);
@@ -157,5 +209,52 @@ describe('claim tests', () => {
       });
       assert.equal(told.includes(value), false, value);
     }
+  });
+});
+
+@Api()
+@Authenticate()
+class NamespacedApi {
+  @Get('/banned')
+  @DenyClaim('https://acme.example/banned', true)
+  @Output('string')
+  banned(): string {
+    return 'in';
+  }
+
+  @Get('/tier')
+  @AllowClaim('https://acme.example/tier', 'gold')
+  @Output('string')
+  tier(): string {
+    return 'in';
+  }
+
+  @Get('/inherited')
+  @RequireClaim('constructor')
+  @Output('string')
+  inherited(): string {
+    return 'in';
+  }
+
+  @Get('/inherited-path')
+  @RequireClaim('address.toString')
+  @Output('string')
+  inheritedPath(): string {
+    return 'in';
+  }
+}
+
+describe('claim names', () => {
+  test('[security-t301] a claim whose own name has dots (a namespaced one) is read as it is, so its deny refuses', async () => {
+    const banned = { 'https://acme.example/banned': true };
+    testMatch.like(await run('banned', banned, NamespacedApi), { status: 403 });
+    testMatch.like(await run('banned', {}, NamespacedApi), { ok: true });
+    const tier = { 'https://acme.example/tier': 'gold' };
+    testMatch.like(await run('tier', tier, NamespacedApi), { ok: true });
+  });
+
+  test('[security-t302] a name every object inherits is no claim', async () => {
+    testMatch.like(await run('inherited', {}, NamespacedApi), { status: 403 });
+    testMatch.like(await run('inheritedPath', { address: {} }, NamespacedApi), { status: 403 });
   });
 });

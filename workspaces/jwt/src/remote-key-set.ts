@@ -1,4 +1,4 @@
-import { DeveloperError, HttpError, logger } from '@leyyo/core';
+import { DeveloperError, HttpError, logger, timeLimits } from '@leyyo/core';
 import { HttpClient } from '@leyyo/http';
 import { retryTool, type RetryOptions } from '@leyyo/util-retry';
 import {
@@ -35,6 +35,12 @@ const COOLDOWN_MS = 30_000;
  */
 const BACKOFF: RetryOptions = { times: 1, delayMs: 1_000, maxDelayMs: 60_000, jitter: 0.2 };
 
+/**
+ * The longest a verification waits for a refresh while the kept set is usable, from the start of
+ * the fetch: a healthy identity provider answers within it, a hanging one holds nobody.
+ */
+const STALE_WAIT_MS = 500;
+
 const log = logger.named('leyyo.security.jwt.RemoteKeySet');
 
 /**
@@ -58,6 +64,7 @@ export class RemoteKeySet {
   private _failures = 0;
   private _retryAt = 0;
   private _pending: Promise<void> | undefined;
+  private _pendingSince = 0;
 
   /**
    * Keeps the key set of `url`.
@@ -84,22 +91,31 @@ export class RemoteKeySet {
 
   private async _getKey(header: JWSHeaderParameters, token: FlattenedJWSInput): Promise<CryptoKey> {
     if (this._local === undefined || this._age() >= this._options.cacheMaxAgeMs) {
-      await this._refresh();
+      await this._refresh(STALE_WAIT_MS);
     }
+    const asked = this._local;
     try {
       return await this._select(header, token);
     } catch (e) {
-      // A new key of a rotation: fetch again, but not more often than the cooldown.
-      if (!(e instanceof errors.JWKSNoMatchingKey) || this._age() < COOLDOWN_MS) {
+      if (!(e instanceof errors.JWKSNoMatchingKey)) {
         throw e;
       }
-      await this._refresh();
+      // A new key of a rotation: fetch again, but not more often than the cooldown. A fetch that is
+      // under way, or ended while the kept set was asked, may bring the key: its set is asked first.
+      const isUnderWay = this._pending !== undefined || this._local !== asked;
+      if (!isUnderWay && this._age() < COOLDOWN_MS) {
+        throw e;
+      }
+      if (this._pending !== undefined || this._local === asked) {
+        await this._refresh();
+      }
       try {
         return await this._select(header, token);
       } catch (again) {
         // Not fetched again (the identity provider is down, or backing off): the key may be a new
         // one of the set it serves now, so the token cannot be judged.
-        if (again instanceof errors.JWKSNoMatchingKey && this._age() >= COOLDOWN_MS) {
+        const isSame = this._local === asked;
+        if (again instanceof errors.JWKSNoMatchingKey && (isSame || this._age() >= COOLDOWN_MS)) {
           throw new KeySetUnavailableError({
             reason: 'jwks-stale',
             jwksUrl: this._url.href,
@@ -123,8 +139,11 @@ export class RemoteKeySet {
     return Date.now() - this._fetchedAt;
   }
 
-  /** Fetches the set again; keeps the last good one when that fails and it is not too old. */
-  private async _refresh(): Promise<void> {
+  /**
+   * Fetches the set again; keeps the last good one when that fails and it is not too old. With
+   * `staleWaitMs` the last good one is also used when the fetch takes longer; it goes on.
+   */
+  private async _refresh(staleWaitMs?: number): Promise<void> {
     const isUsable =
       this._local !== undefined &&
       this._age() < this._options.cacheMaxAgeMs + this._options.staleMaxAgeMs;
@@ -134,20 +153,37 @@ export class RemoteKeySet {
       }
       throw new KeySetUnavailableError({ reason: 'jwks-backoff', jwksUrl: this._url.href });
     }
+    const pending = (this._pending ??= this._start(isUsable));
+    if (isUsable && staleWaitMs !== undefined) {
+      const leftMs = this._pendingSince + staleWaitMs - Date.now();
+      if (leftMs <= 0 || (await timeLimits.outlasts(pending, leftMs))) {
+        return;
+      }
+    }
     try {
-      this._pending ??= this._fetch().finally(() => {
-        this._pending = undefined;
-      });
-      await this._pending;
+      await pending;
     } catch (e) {
       if (!isUsable) {
         throw e;
       }
-      log.warn('key set refresh failed; the last good set is used', e, {
-        jwksUrl: this._url.href,
-        ageMs: this._age(),
-      });
     }
+  }
+
+  /** Starts the one fetch; its failure is logged once, however many wait, when a set is kept. */
+  private _start(isUsable: boolean): Promise<void> {
+    this._pendingSince = Date.now();
+    const pending = this._fetch().finally(() => {
+      this._pending = undefined;
+    });
+    pending.catch((e: unknown) => {
+      if (isUsable) {
+        log.warn('key set refresh failed; the last good set is used', e, {
+          jwksUrl: this._url.href,
+          ageMs: this._age(),
+        });
+      }
+    });
+    return pending;
   }
 
   private async _fetch(): Promise<void> {

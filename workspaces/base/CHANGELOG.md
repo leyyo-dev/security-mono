@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.56 (2026-12-25)
+
+security: @Authorize checks the records in the fields of a record; claims, remote keys and sign-in hold on failures
+
 ## 2.0.55 (2026-12-25)
 
 security: SECURITY_TRUSTED_ACTORS takes the baggage of a user token exchanged by a listed service (security-t311 to security-t313)

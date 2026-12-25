@@ -124,7 +124,7 @@ with the query, `path`, `query`, `params`, `headers`, `body`, `get(name)`, `prot
 
 The cookie is `HttpOnly` and `Secure` (only a local run, `IS_LOCAL`, leaves `Secure` out for plain
 HTTP). A strategy that keeps a state needs the secret: a shorter one is a `ConfigValueError`. A
-cookie that does not decrypt (another secret, changed by the client) or expired is no state, so a
+cookie that cannot be read (`%zz`, another secret, changed by the client) or expired is no state, so a
 forged or replayed callback is refused by the strategy's own `state` check. The cookie is deleted
 once the strategy has used its state.
 

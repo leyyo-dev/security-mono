@@ -529,7 +529,7 @@ describe('always-on token checks', () => {
 describe('the key set kept and refreshed', () => {
   let jwk: jose.JWK;
   let privateKey: CryptoKey;
-  let mode: 'ok' | 'status' | 'text' = 'ok';
+  let mode: 'ok' | 'status' | 'text' | 'hang' | 'slow' = 'ok';
   let hits = 0;
   /** Keys the set serves besides `k1`. */
   let more: jose.JWK[] = [];
@@ -537,6 +537,13 @@ describe('the key set kept and refreshed', () => {
     hits += 1;
     if (mode === 'status') {
       return { status: 500, body: 'down' };
+    }
+    if (mode === 'hang') {
+      return new Promise<never>(() => undefined);
+    }
+    if (mode === 'slow') {
+      // Longer than a verification waits for a refresh while the kept set is usable.
+      return testTool.settle(900).then(() => ({ body: { keys: [jwk, ...more] } }));
     }
     return mode === 'text'
       ? { headers: { 'content-type': 'application/json' }, body: 'not json' }
@@ -584,6 +591,27 @@ describe('the key set kept and refreshed', () => {
     assert.equal(hits, 2);
     // Backing off: no fetch for a while, the kept set still answers.
     assert.equal((await jwtAuth.verify(await token())).sub, 'u3');
+    assert.equal(hits, 2);
+  });
+
+  test('[security-t304] while the identity provider hangs, a usable set answers soon, not after the time limit', async () => {
+    jwtAuth.settings.configure({
+      ...TRUST,
+      jwksUrl: `${server().url}/hanging`,
+      jwksCacheMaxAgeMs: 1,
+      jwksTimeoutMs: 3000,
+    });
+    assert.equal((await jwtAuth.verify(await token())).sub, 'u3');
+    mode = 'hang';
+    await testTool.settle(5);
+    const startedAt = performance.now();
+    const tokens = await Promise.all([token(), token(), token()]);
+    await Promise.all(tokens.map((t) => jwtAuth.verify(t)));
+    assert.ok(performance.now() - startedAt < 1500);
+    // The fetch still runs, and has had its wait: nobody waits for it again.
+    const again = performance.now();
+    await jwtAuth.verify(await token());
+    assert.ok(performance.now() - again < 200);
     assert.equal(hits, 2);
   });
 
@@ -635,6 +663,27 @@ describe('the key set kept and refreshed', () => {
     more = [{ ...(await jose.exportJWK(rotated.publicKey)), kid: 'k2', alg: 'RS256' }];
     vi.setSystemTime(Date.now() + 2_000);
     assert.equal((await jwtAuth.verify(await newToken())).sub, 'u4');
+  });
+
+  test('[security-t320] a new kid while a refresh is under way waits for it: it may bring the key', async () => {
+    const rotated = await jose.generateKeyPair('RS256');
+    const newToken = await new jose.SignJWT({ sub: 'u4', iss: ISS, aud: AUD })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k2', typ: 'at+jwt' })
+      .setExpirationTime('1h')
+      .sign(rotated.privateKey);
+    jwtAuth.settings.configure({
+      ...TRUST,
+      jwksUrl: `${server().url}/slow-rotation`,
+      jwksCacheMaxAgeMs: 1,
+      jwksTimeoutMs: 3000,
+    });
+    assert.equal((await jwtAuth.verify(await token())).sub, 'u3');
+    more = [{ ...(await jose.exportJWK(rotated.publicKey)), kid: 'k2', alg: 'RS256' }];
+    mode = 'slow';
+    await testTool.settle(5);
+    // The set was fetched a moment ago, so the cooldown would call the kid unknown (401).
+    assert.equal((await jwtAuth.verify(newToken)).sub, 'u4');
+    assert.equal(hits, 2);
   });
 
   test('[security-t162] without SECURITY_JWT_ALGORITHMS a key set takes the asymmetric algorithms, never an HMAC', async () => {

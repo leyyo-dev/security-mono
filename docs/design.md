@@ -263,3 +263,42 @@ exchanged tokens bring it: the `sub` of the outermost `act` claim is compared wi
   (`@AllowM2m`, `@RequireM2m`, `@DenyM2m`) see a user's call.
 - `azp` is not used in place of a missing `act`: the user's own token carries the client too, so a
   user could send it with a baggage of their own.
+
+## The records in the fields of a record (2026-12-25)
+
+Behaviour change, decided by the user on 2026-12-25: `@Authorize` checks also the records in the
+fields its record class names. Before, only the record of the answer was checked, and a handler that
+loaded a relation the caller may not see sent it.
+
+- **Dropped or refused.** A denied record is dropped from a list. A single field cannot be emptied:
+  `null` or a missing key would break its type, and the caller would read "has no owner" where there is
+  one. So the nearest entry of a list above it goes instead (decided by the user on 2026-12-25: one
+  denied `owner` must not refuse a whole list of orders), and an answer without such an entry, or
+  under `list: 'deny'`, is refused. The mark spreads from the denied records up to the entries, once
+  per object, so circles and records met on two paths end. The caller is not told that rows are
+  missing; the security log says it once per field and answer. The ways out are a DTO without the
+  field, a query that loads less, or `others`.
+- **One walk, in `record-walk.ts`.** It reads what leaves, not what is loaded: by the output type
+  first (a field it drops, a view, a field rule), by the declared type of a field for plain
+  objects, by the class for instances. So a DTO without `owner` is a way out though the entity has it.
+- **Asked together.** The walk collects the records first, then their rules run at the same time, 256
+  at most: enough for a rule that batches by tick, and an end to what one answer asks of a store. Once
+  per object and policy. Two objects of the same row are two records: a policy may read any field,
+  and two reads of a row need not hold the same ones. The policy API has no bulk question.
+- **A type made from a record class.** A utility type in a type expression and a class made by a mapped
+  type are decided by the policy of their base. The core has no public question for the base of a
+  mapped class, so `mapped-bases.ts` reads it from the class's contract key (`contractNames`). A
+  record that lacks a field of its class is given to the rules through a proxy that notes what they
+  read; one that was read denies the record, since a rule must not decide on what a type left out.
+- **A type that extends one in `types.json`.** An interface DTO and an `@Infer` class have no prototype
+  to follow, so the `extends` of their record is read, through aliases and utility types, circles
+  included. A type that nothing defines is a developer error: it could be a record with a policy.
+- **A union in the output** is read as all its members: which one the core picks depends on
+  `@Discriminator` and `variants`, and a wrong guess would skip a record that leaves.
+- **Copies only where needed.** An answer without a denied record goes out as it came. Otherwise the
+  objects on the way to a dropped one are copied with their class; the handler's own are never written.
+- **Where it works.** `@Authorize` is only for routes that read, so an HTTP `GET` and a GraphQL query,
+  field or subscription get it. WebSocket, gRPC, MQTT, MCP and event handlers, and every write, cannot
+  carry `@Authorize` (`leyyo.security.policy.authorize-write`): their answers are not checked, neither
+  the record nor what is in it. `policy.can`, `authorize` and `filter` decide the record they are given,
+  nothing in it; `@AuthorizeQuery` and `@AuthorizeRecord` filter in the store and check no relation.

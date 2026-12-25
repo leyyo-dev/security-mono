@@ -5,6 +5,7 @@ import {
   Container,
   defineEndpoint,
   defineHost,
+  Field,
   logger,
   Output,
   PipelineSettings,
@@ -448,5 +449,88 @@ describe('@Authorize only on routes that read', () => {
   test('[security-t88] the start of the application runs the check', async () => {
     const error = await testTool.rejectionOf(testTool.lifecycle([OrderWriteApi]).start());
     testMatch.like(error, { code: 'leyyo.security.policy.authorize-write' });
+  });
+});
+
+class Parcel {
+  @Field('string')
+  id!: string;
+  @Field('string')
+  state!: string;
+  @Field('string[] | undefined')
+  labels?: string[] | undefined;
+}
+
+@Policy(Parcel)
+class ParcelPolicy {
+  @Allow('read')
+  any(): boolean {
+    return true;
+  }
+
+  @Deny('read')
+  hidden(parcel: Parcel): boolean {
+    return parcel.state === 'hidden';
+  }
+}
+
+const PARCELS = [
+  { id: 'seen', state: 'open' },
+  { id: 'hidden', state: 'hidden' },
+];
+
+@Api()
+@Authenticate()
+@LoadSubject()
+class ParcelApi {
+  @Get('/parcels/counted')
+  @Authorize('read', { record: Parcel })
+  @Output('object')
+  counted(): object {
+    return { items: PARCELS, total: 2 };
+  }
+
+  @Get('/parcels/data')
+  @Authorize('read', { record: Parcel })
+  @Output('object')
+  data(): object {
+    return { data: PARCELS };
+  }
+
+  @Get('/parcels/unpaged')
+  @Authorize('read', { record: Parcel })
+  @Output('object')
+  unpaged(): object {
+    return { items: PARCELS, pagination: null };
+  }
+
+  @Get('/parcels/nested')
+  @Authorize('read', { record: Parcel })
+  @Output('object')
+  nested(): object {
+    return { result: { items: PARCELS } };
+  }
+
+  @Get('/parcels/one')
+  @Authorize('read', { record: Parcel })
+  @Output('object')
+  one(): object {
+    return { id: 'seen', state: 'open', labels: ['a'], etag: 7 };
+  }
+}
+
+describe('@Authorize and an answer that is no record', () => {
+  test('[security-t299] a wrapper other than { items, pagination } is refused: its records were not checked', async () => {
+    // Using the class keeps its registration: nothing else names a policy.
+    assert.equal(ParcelPolicy.name, 'ParcelPolicy');
+    for (const member of ['counted', 'data', 'unpaged', 'nested']) {
+      const answer = await run(member, { userId: 'ada' }, ParcelApi);
+      assert.ok(!answer.ok, member);
+      testMatch.error({ code: 'leyyo.security.policy.unknown-wrapper' })(answer.error);
+    }
+  });
+
+  test('[security-t300] a plain record passes, also with a field its class does not name', async () => {
+    testMatch.like(await run('one', { userId: 'ada' }, ParcelApi), { ok: true });
   });
 });

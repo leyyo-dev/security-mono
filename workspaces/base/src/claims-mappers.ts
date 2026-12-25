@@ -1,4 +1,5 @@
 import { DeveloperError } from '@leyyo/core';
+import { claimPath } from './claim-path.ts';
 import { claimTexts } from './claim-texts.ts';
 import type { CallerGrants } from './security-provider.ts';
 
@@ -45,7 +46,8 @@ export interface Auth0ClaimsOptions {
 
 /**
  * Where the generic mapper finds each list: a claim name, tried whole first (namespaced claims
- * such as `https://acme.example/roles` hold dots), then as a dotted path (`realm_access.roles`).
+ * such as `https://acme.example/roles` hold dots), then as a dotted path (`realm_access.roles`),
+ * the longest name first at every level.
  * A list read from several claims joins them.
  */
 export interface ClaimPaths {
@@ -88,7 +90,7 @@ class ClaimsMappersImpl implements ClaimsMappers {
       const roles: string[] = [];
       const permissions: string[] = [];
       if (options.hasRealmRoles !== false) {
-        roles.push(...claimTexts.of(this._at(claims, 'realm_access.roles')));
+        roles.push(...claimTexts.of(claimPath.read(claims, 'realm_access.roles')));
       }
       const clientRoles = options.clientRolesAs === 'permissions' ? permissions : roles;
       for (const [client, access] of Object.entries(this._record(claims['resource_access']))) {
@@ -150,7 +152,7 @@ class ClaimsMappersImpl implements ClaimsMappers {
       names: string | readonly string[] | undefined,
     ): string[] =>
       (typeof names === 'string' ? [names] : (names ?? [])).flatMap((n) =>
-        claimTexts.of(this._at(claims, n)),
+        claimTexts.of(claimPath.read(claims, n)),
       );
     return (claims) =>
       this._grants(
@@ -158,18 +160,6 @@ class ClaimsMappersImpl implements ClaimsMappers {
         read(claims, paths.roles),
         read(claims, paths.groups),
       );
-  }
-
-  /** The claim of the name as it is, else of the dotted path. */
-  private _at(claims: Readonly<Record<string, unknown>>, name: string): unknown {
-    if (name in claims) {
-      return claims[name];
-    }
-    let value: unknown = claims;
-    for (const part of name.split('.')) {
-      value = this._record(value)[part];
-    }
-    return value;
   }
 
   /** The value as an object to read, empty when it is none (a list, a text, `null`). */

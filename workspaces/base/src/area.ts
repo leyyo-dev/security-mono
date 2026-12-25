@@ -2,6 +2,7 @@ import {
   callScope,
   fieldGuard,
   isolated,
+  lifecycleExtensions,
   permissionCheck,
   provider,
   testResets,
@@ -20,11 +21,13 @@ import { SecurityProvider } from './security-provider.ts';
  */
 class SecurityAreaHooks {
   private _isFilled = false;
+  private _hasFieldGuard = false;
 
   constructor() {
     // The test resets of core empty the hooks; the next attach fills them again.
     testResets.register('leyyo.security.area-hooks', () => {
       this._isFilled = false;
+      this._hasFieldGuard = false;
     });
   }
 
@@ -32,9 +35,20 @@ class SecurityAreaHooks {
     if (this._isFilled) {
       return;
     }
-    fieldGuard.use(fieldAccess);
+    this.fillFieldGuard();
     permissionCheck.use((action, resource) => this._has(action, resource));
     this._isFilled = true;
+  }
+
+  /**
+   * Turns the field rules on, also without a provider: a rule nobody can answer closes its field
+   * instead of leaving it open.
+   */
+  fillFieldGuard(): void {
+    if (!this._hasFieldGuard) {
+      fieldGuard.use(fieldAccess);
+      this._hasFieldGuard = true;
+    }
   }
 
   private _has(action: string, resource: string | undefined): boolean | undefined {
@@ -58,5 +72,13 @@ provider.defineArea<SecurityProvider>({
   base: SecurityProvider,
   onAttach: () => {
     securityAreaHooks.fill();
+  },
+});
+
+lifecycleExtensions.add({
+  name: 'leyyo.security.field-rules',
+  attach: () => {
+    securityAreaHooks.fillFieldGuard();
+    return () => undefined;
   },
 });
