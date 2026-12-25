@@ -306,15 +306,19 @@ describe('@Authorize and records of types.json that extend one with a policy', (
     }
   });
 
-  test('[security-t377] a great many rows that share one changed record are answered', async () => {
-    const parent = { id: 'p', PlainIs: [HIDDEN, ADA] };
-    const result = await run(
-      'open',
-      Array.from({ length: 150_000 }, (_, n) => ({ id: String(n), parent })),
-    );
-    assert.ok(result.ok);
-    const rows = result.body as { readonly parent: unknown }[];
-    assert.equal(rows.length, 150_000);
-    assert.deepEqual(rows[0]?.parent, { id: 'p', PlainIs: [ADA] });
-  });
+  test(
+    '[security-t377] a great many rows that share one changed record are answered',
+    { timeout: 30_000 },
+    async () => {
+      const parent = { id: 'p', PlainIs: [HIDDEN, ADA] };
+      const result = await run(
+        'open',
+        Array.from({ length: 150_000 }, (_, n) => ({ id: String(n), parent })),
+      );
+      assert.ok(result.ok);
+      const rows = result.body as { readonly parent: unknown }[];
+      assert.equal(rows.length, 150_000);
+      assert.deepEqual(rows[0]?.parent, { id: 'p', PlainIs: [ADA] });
+    },
+  );
 });

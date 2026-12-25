@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.57 (2026-12-25)
+
+security: the test of many rows has time enough under coverage
+
 ## 2.0.56 (2026-12-25)
 
 security: @Authorize checks the records in the fields of a record; claims, remote keys and sign-in hold on failures
