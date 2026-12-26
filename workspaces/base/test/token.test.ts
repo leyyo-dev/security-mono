@@ -308,6 +308,8 @@ describe('machine tokens', () => {
             return 'm';
           }
         }
+        // Held at the import, thrown by the start's check (nvl-1016).
+        registry.check();
         return Bad;
       },
       testMatch.error({ code: 'leyyo.core.decorator.conflict' }),
@@ -342,6 +344,7 @@ describe('machine tokens', () => {
               return 'm';
             }
           }
+          registry.check();
           return Bad;
         },
         testMatch.error({ code: 'leyyo.core.decorator.conflict' }),

@@ -227,6 +227,8 @@ describe('field rules', () => {
         @CanView({ role: ['admin'] })
         id!: number;
       }
+      // Held at the import, thrown by the start's check (nvl-1016).
+      registry.check();
       return registry.decoratorsOf(Keyed);
     };
     assert.equal(testTool.codeOf(keyed), 'leyyo.core.decorator.conflict');
