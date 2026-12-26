@@ -86,7 +86,10 @@ A field without a rule is open by default. A class can deny instead (nvl-1017):
 `@FieldAccess({ default: 'deny' })` refuses every operation of a field that no `Can*` rule allows,
 for every caller, so a `creditCents` added later without a rule is left out of the answers and
 refused on a write (403) until a rule opens it, as CASL refuses a field it has no rule for. Only an
-allow rule or a `@Facet` opens such a field; a key (`@Key` and its aliases) stays open.
+allow rule or a `@Facet` opens such a field; a key (`@Key` and its aliases) and a field read from
+the path of the route (`@Path`, the id of `PATCH /customers/:id`) stay open, since they address the
+record and are not written; a rule put on such a path field still holds (security-t384,
+security-t385).
 `SECURITY_FIELD_ACCESS_DEFAULT=deny` makes it the default of every class of the application, and
 `@FieldAccess({ default: 'open' })` opens one class again. Deny is not the default: it would
 refuse the fields of every DTO that has no rules at all (security-t292 to security-t294).

@@ -461,6 +461,69 @@ describe('field rules', () => {
     );
   });
 
+  /** A stand-in of `@Path` of `@leyyo/common-http`: a source tagged `http-source`, `source: 'path'`. */
+  const pathSource = registry.define<{ readonly source: string }, 'field' | 'accessor'>({
+    fqn: 'test.security.Path',
+    targets: ['field', 'accessor'],
+    category: 'field',
+    tags: ['http-source'],
+  });
+  const Path = (): ReturnType<typeof pathSource.decorate> =>
+    pathSource.decorate({ source: 'path' });
+  const Query = (): ReturnType<typeof pathSource.decorate> =>
+    pathSource.decorate({ source: 'query' });
+
+  /** `PATCH /customers/:id` under deny: the id comes from the path. */
+  @FieldAccess({ default: 'deny' })
+  class CustomerPatch {
+    @Path()
+    @Field('leyyo.core.PlainText')
+    id!: string;
+    @Query()
+    @Field('leyyo.core.PlainText | undefined')
+    reason?: string;
+    @CanUpdate({ role: ['customer'] })
+    @Field('leyyo.core.PlainText | undefined')
+    name?: string;
+    @Field('leyyo.core.Integer | undefined')
+    creditCents?: number;
+  }
+
+  test('[security-t384] under the default deny a field read from the path stays open like a key, a field of another source does not; the rest is denied as before', () => {
+    const customer: AccessCaller = { roles: ['customer'] };
+    testMatch.same(
+      fieldAccess.checkInput(CustomerPatch, { id: 'c-1', name: 'Ada' }, 'change', customer),
+      [],
+    );
+    testMatch.same(
+      fieldAccess.checkInput(CustomerPatch, { id: 'c-1', creditCents: 5000 }, 'change', customer),
+      ['creditCents'],
+    );
+    testMatch.same(
+      fieldAccess.checkInput(CustomerPatch, { id: 'c-1', reason: 'x' }, 'change', customer),
+      ['reason'],
+    );
+    assert.ok(!fieldAccess.mayHide(CustomerPatch, 'id'));
+  });
+
+  test('[security-t385] only the default deny steps aside for a path field: a rule that names it and refuses still refuses', () => {
+    @FieldAccess({ default: 'deny' })
+    class FrozenPatch {
+      @Path()
+      @DenyUpdate({ role: ['intern'] })
+      @Field('leyyo.core.PlainText')
+      id!: string;
+    }
+    testMatch.same(
+      fieldAccess.checkInput(FrozenPatch, { id: 'c-1' }, 'change', { roles: ['intern'] }),
+      ['id'],
+    );
+    testMatch.same(
+      fieldAccess.checkInput(FrozenPatch, { id: 'c-1' }, 'change', { roles: ['customer'] }),
+      [],
+    );
+  });
+
   test('[security-t293] SECURITY_FIELD_ACCESS_DEFAULT=deny denies the fields without a rule of every class; @FieldAccess({ default: open }) opens one again', () => {
     @FieldAccess({ default: 'open' })
     class Note {

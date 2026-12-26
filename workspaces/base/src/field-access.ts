@@ -428,11 +428,9 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     const keys = isDenied === undefined ? undefined : this._keysOf(cls);
     const who = this._scopeOf(caller);
     return (field) => {
-      if (keys?.has(field) === true) {
-        return true;
-      }
       const fieldRules = rules.get(field);
-      const isDeny = isDenied?.(field) === true;
+      // A key or a path field is exempt from the default deny only; its own rules still hold.
+      const isDeny = isDenied?.(field) === true && keys?.has(field) !== true;
       return fieldRules === undefined
         ? !isDeny
         : this._allows(cls, field, fieldRules, 'view', who, isDeny);
@@ -546,7 +544,7 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
         : rules.keys();
     const keys = isDenied === undefined ? undefined : this._keysOf(cls);
     for (const field of fields) {
-      if (!isWritten(field) || keys?.has(field) === true) {
+      if (!isWritten(field)) {
         continue;
       }
       const op = at.opOf(before[field], after[field]);
@@ -558,7 +556,8 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
           rules.get(field) ?? NO_RULES,
           op,
           at.who,
-          isDenied?.(field) === true,
+          // A key or a path field is exempt from the default deny only; its own rules still hold.
+          isDenied?.(field) === true && keys?.has(field) !== true,
         )
       ) {
         denied.push(`${at.path}${field}`);
@@ -724,13 +723,22 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     };
   }
 
-  /** The key fields of the class (`@Key` and the decorators tagged `key`): never denied by default. */
+  /**
+   * The fields the default deny never refuses: the keys of the class (`@Key` and the decorators
+   * tagged `key`) and the fields read from the path of the route (`@Path` of `@leyyo/common-http`,
+   * a source tagged `http-source` with `source: 'path'`). A path field is the address of the
+   * record, not a value the caller writes: under deny the id of `PATCH /customers/:id` would
+   * refuse every change (nvl-1017).
+   */
   private _keysOf(cls: AnyClass): ReadonlySet<string> {
-    return new Set(
-      registry
-        .decoratorsOf(cls, { tags: ['key'] })
-        .flatMap((e) => (e.member === undefined ? [] : [e.member])),
-    );
+    const keys = registry
+      .decoratorsOf(cls, { tags: ['key'] })
+      .flatMap((e) => (e.member === undefined ? [] : [e.member]));
+    const paths = registry
+      .decoratorsOf(cls, { tags: ['http-source'] })
+      .filter((e) => (e.options as { readonly source?: unknown } | undefined)?.source === 'path')
+      .flatMap((e) => (e.member === undefined ? [] : [e.member]));
+    return new Set([...keys, ...paths]);
   }
 
   /**

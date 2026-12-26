@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.60 (2026-12-26)
+
+security: under the default deny a path field stays open like a key, its own rules still hold (nvl-1017, security-t384, t385)
+
 ## 2.0.58 (2026-12-25)
 
 security: field rules, facets, record markers and @FieldAccess hold in types made from a class (security-t379..t383)
