@@ -26,6 +26,8 @@ import {
   type CheckFailure,
   type HandlerContext,
   type DecoratorRef,
+  type DecoratorFactory,
+  type MiddlewareDef,
 } from '@leyyo/core';
 import { authSchemes } from './auth-schemes.ts';
 import { securityArea } from './security-area.ts';
@@ -236,14 +238,7 @@ export type GroupName = SecurityNames extends { readonly groups: infer G extends
 /** Asks the provider whether the caller holds one of the names: has or deny, roles or groups. */
 type ListQuestion = 'hasRole' | 'denyRole' | 'hasGroup' | 'denyGroup';
 
-/** The names a rule of `question` takes: role names for the role rules, group names else. */
-type NameOf<Q extends ListQuestion> = Q extends 'hasRole' | 'denyRole' ? RoleName : GroupName;
-
-function listRule<Q extends ListQuestion>(
-  name: string,
-  question: Q,
-  after: typeof LoadPermissions,
-) {
+function listRule(name: string, question: ListQuestion, after: typeof LoadPermissions) {
   const isDeny = question.startsWith('deny');
   const def = builtin(`leyyo.security.${name}`, () =>
     securityMiddleware(
@@ -265,8 +260,19 @@ function listRule<Q extends ListQuestion>(
       }),
     ),
   );
-  return def.factory((...values: NameOf<Q>[]) => def.decorate(values));
+  return def.factory((...values: string[]) => def.decorate(values));
 }
+
+/**
+ * A rule of names: `@HasRole`, `@DenyRole`, `@HasGroup`, `@DenyGroup`. Written out, not inferred,
+ * so the declarations keep `RoleName` and `GroupName` by name: inferred, they were `string` in
+ * the published types (the package has no `SecurityNames` of its own), and an application's names
+ * did not reach the rules (nvl-1032).
+ */
+export type NameRule<N extends string> = ((
+  ...values: N[]
+) => ReturnType<ReturnType<typeof listRule>>) &
+  DecoratorFactory<MiddlewareDef<readonly string[], 'check'>>;
 
 function permissionRule(name: string, isDeny: boolean) {
   const def = builtin(`leyyo.security.${name}`, () =>
@@ -314,16 +320,16 @@ export const DenyPermission = permissionRule('DenyPermission', true);
  * Prefer `@HasPermission`: a role is only a bundle of permissions. The names are `RoleName`: those of
  * `SecurityNames['roles']` when the application declares them.
  */
-export const HasRole = listRule('HasRole', 'hasRole', LoadPermissions);
+export const HasRole: NameRule<RoleName> = listRule('HasRole', 'hasRole', LoadPermissions);
 /** None of the IAM roles may be held; a deny always wins. 403 otherwise. */
-export const DenyRole = listRule('DenyRole', 'denyRole', LoadPermissions);
+export const DenyRole: NameRule<RoleName> = listRule('DenyRole', 'denyRole', LoadPermissions);
 /**
  * One of the user groups is needed (or); stacked decorators must all pass (and). 403 otherwise.
  * Groups come with the permissions (`@LoadPermissions`), never from the token by default.
  */
-export const HasGroup = listRule('HasGroup', 'hasGroup', LoadPermissions);
+export const HasGroup: NameRule<GroupName> = listRule('HasGroup', 'hasGroup', LoadPermissions);
 /** None of the user groups may be held; a deny always wins. 403 otherwise. */
-export const DenyGroup = listRule('DenyGroup', 'denyGroup', LoadPermissions);
+export const DenyGroup: NameRule<GroupName> = listRule('DenyGroup', 'denyGroup', LoadPermissions);
 
 const publicDef = builtin('leyyo.security.Public', () =>
   registry.define({

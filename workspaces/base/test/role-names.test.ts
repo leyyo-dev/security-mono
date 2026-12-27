@@ -100,4 +100,31 @@ declare module '@leyyo/security' {
       { code: 2345, text: "'gest'" },
     ]);
   }, 60_000);
+  test('[security-t386] the declarations the package publishes keep the names by their types, so the names an application declares reach the rules (nvl-1032)', () => {
+    const file = join(here, '..', 'src', 'security.ts');
+    const program = ts.createProgram([file], {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      declaration: true,
+      emitDeclarationOnly: true,
+      allowImportingTsExtensions: true,
+      rewriteRelativeImportExtensions: true,
+      skipLibCheck: true,
+      strict: true,
+    });
+    let emitted = '';
+    program.emit(program.getSourceFile(file), (name, text) => {
+      if (name.endsWith('security.d.ts')) {
+        emitted = text;
+      }
+    });
+    for (const rule of ['HasRole', 'DenyRole']) {
+      assert.match(emitted, new RegExp(`declare const ${rule}: NameRule<RoleName>;`));
+    }
+    for (const rule of ['HasGroup', 'DenyGroup']) {
+      assert.match(emitted, new RegExp(`declare const ${rule}: NameRule<GroupName>;`));
+    }
+    assert.match(emitted, /\(\.\.\.values: N\[\]\)/);
+  });
 });

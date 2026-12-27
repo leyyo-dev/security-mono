@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.61 (2026-12-27)
+
+security: HasRole, DenyRole, HasGroup and DenyGroup keep RoleName and GroupName in the published types, so SecurityNames reaches the rules (nvl-1032, security-t386)
+
 ## 2.0.60 (2026-12-26)
 
 security: under the default deny a path field stays open like a key, its own rules still hold (nvl-1017, security-t384, t385)
