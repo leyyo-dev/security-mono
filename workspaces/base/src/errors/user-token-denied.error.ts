@@ -1,5 +1,5 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** A user's token where the route takes only machine tokens (a service calling it). */
 @ErrorDef(FQN, {

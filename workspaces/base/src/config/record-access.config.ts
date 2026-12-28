@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * Where a record keeps the token lists of its ACL, read from `SECURITY_RECORD_*`; the ACL service
  * writes them, the record conditions of `recordAccess` read them.
  */
-@Config('leyyo.security.RecordAccessConfig', { prefix: 'SECURITY_RECORD' })
+@Config(FQN, { prefix: 'SECURITY_RECORD' })
 export class RecordAccessConfig {
   /** `SECURITY_RECORD_ALLOW_TOKENS`: the tokens that may act on the record; empty is open. */
   @Field('string')

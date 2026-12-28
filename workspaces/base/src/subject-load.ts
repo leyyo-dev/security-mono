@@ -1,9 +1,10 @@
 import { token, type HandlerContext } from '@leyyo/core';
 import { applyLock } from './apply-lock.ts';
 import type { PolicySubject } from './policy.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The caller as policies see it, written by `@LoadSubject` (`subjectLoad`). */
-export const SUBJECT = token<PolicySubject>('leyyo.security.PolicySubject');
+export const SUBJECT = token<PolicySubject>(FQN.of('PolicySubject'));
 
 /** Writes the subject `loadSubject` of the security provider answered into the call. */
 export type SubjectApply = (ctx: HandlerContext, subject: PolicySubject) => void | Promise<void>;

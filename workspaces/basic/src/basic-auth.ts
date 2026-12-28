@@ -15,6 +15,7 @@ import {
   type AuthScheme,
 } from '@leyyo/security';
 import { BasicAuthConfig } from './config/basic-auth.config.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Who a user and a password belong to, as the verifier of the application answers. */
 export interface BasicIdentity {
@@ -48,7 +49,7 @@ export interface BasicAuth {
   scheme(verify: BasicVerifier): AuthScheme;
 }
 
-const log = logger.named('leyyo.security.BasicAuth');
+const log = logger.named(FQN.of('BasicAuth'));
 
 class BasicAuthImpl implements BasicAuth {
   readonly settings = new CallerSettings(BasicAuthConfig);

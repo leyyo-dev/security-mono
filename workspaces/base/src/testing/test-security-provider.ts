@@ -19,6 +19,7 @@ import {
   type SecurityOptions,
   type SecuritySetupOptions,
 } from '../security-provider.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** Who a test call is: its user, claims, grants and policy subject. */
 export interface TestIdentity {
@@ -54,7 +55,7 @@ export interface TestSecuritySetupOptions extends SecuritySetupOptions {
 }
 
 /** The identity of the call, as the `test` scheme read it. */
-const IDENTITY = token<TestIdentity>('leyyo.security.TestIdentity');
+const IDENTITY = token<TestIdentity>(FQN.of('TestIdentity'));
 
 /** The scheme word of the header: `Authorization: Test <base64url of the identity's JSON>`. */
 const SCHEME = 'test';

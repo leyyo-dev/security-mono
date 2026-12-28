@@ -1,5 +1,5 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The token was got on behalf of someone (`act`) where the route refuses it. */
 @ErrorDef(FQN, {

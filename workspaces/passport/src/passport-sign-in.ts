@@ -12,6 +12,7 @@ import { PassportSignInConfig } from './config/passport-sign-in.config.ts';
 import { SignInFailedError } from './errors/sign-in-failed.error.ts';
 import { SignInUnavailableError } from './errors/sign-in-unavailable.error.ts';
 import { signInState, type SignInSession } from './sign-in-state.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * The request a Passport strategy reads: the fields of an Express request the strategies use,
@@ -89,7 +90,7 @@ export type PassportSignInOptions = Partial<PassportSignInConfig>;
  * The identity of the call's federated sign-in, written by `passportSignIn.authenticate`: what the
  * application turns into its own session or token. Sign-in pages are not Leyyo's business.
  */
-export const FEDERATED_IDENTITY = token<FederatedIdentity>('leyyo.security.FederatedIdentity');
+export const FEDERATED_IDENTITY = token<FederatedIdentity>(FQN.of('FederatedIdentity'));
 
 /**
  * Federated sign-in ("sign in with ...") with Passport strategies by name, on the HTTP requests of

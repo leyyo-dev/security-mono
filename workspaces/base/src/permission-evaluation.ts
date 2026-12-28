@@ -8,6 +8,7 @@ import {
 } from '@leyyo/core';
 import { securityArea } from './security-area.ts';
 import { SecurityProvider } from './security-provider.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What an evaluator reads from the call: its values by token (`PERMISSIONS`, a snapshot, ...). */
 export interface PermissionScope {
@@ -120,9 +121,9 @@ class PermissionEvaluationImpl implements PermissionEvaluation {
 /** How the permissions of the process are decided. */
 export const permissionEvaluation: PermissionEvaluation = new PermissionEvaluationImpl();
 
-const resourceDef = builtin('leyyo.security.Resource', () =>
+const resourceDef = builtin(FQN.of('Resource'), () =>
   registry.define<string, 'class'>({
-    fqn: 'leyyo.security.Resource',
+    fqn: FQN.of('Resource'),
     targets: ['class'],
     tags: ['security'],
     validate: (name) => {

@@ -31,7 +31,7 @@ a CI runs needs it.
 
 English, JSDoc on every export, `.ts` extensions in relative imports, `import type`, full
 strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
-package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.security`), made with `leyyo g fqn leyyo.security -w base`.
+package's `src/leyyo/namespace.ts` (`FQN.of('X')`, prefix `leyyo.security`), made with `leyyo g fqn leyyo.security -w base`.
 
 Stereotypes (`src/stereotypes.ts` of `base`): every middleware is wrapped in
 `securityMiddleware(...)` (`check:security`, `enricher:security`, `interceptor:security`), every

@@ -32,6 +32,7 @@ import { FieldOperationItems, type FieldOperation } from './field-operation.ts';
 import { FieldAccessDeniedError } from './errors/field-access-denied.error.ts';
 import { SecurityConfig } from './config/security.config.ts';
 import type { FieldAccessDefault } from './field-access-default.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * Field-level rules: who may see a field, and who may set, update or clear it. Policies decide
@@ -132,9 +133,9 @@ export interface FieldAccessOptions {
   readonly default: FieldAccessDefault;
 }
 
-const fieldAccessDef = builtin('leyyo.security.FieldAccess', () =>
+const fieldAccessDef = builtin(FQN.of('FieldAccess'), () =>
   registry.define<FieldAccessOptions, 'class'>({
-    fqn: 'leyyo.security.FieldAccess',
+    fqn: FQN.of('FieldAccess'),
     targets: ['class'],
     category: 'field',
     tags: ['field-access-default'],
@@ -167,7 +168,7 @@ interface FieldRules {
   readonly facet?: string;
 }
 
-const log = logger.named('leyyo.security.FieldAccess');
+const log = logger.named(FQN.of('FieldAccess'));
 
 /** The key the default deny answers throw for grants never loaded (`SecurityProvider`). */
 const GRANTS_NOT_LOADED = 'leyyo.security.auth.grants-not-loaded';

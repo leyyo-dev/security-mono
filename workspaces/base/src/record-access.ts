@@ -17,6 +17,7 @@ import { RecordAccessConfig } from './config/record-access.config.ts';
 import { recordMarking, type RecordMarkers } from './record-markers.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
 import { securityArea } from './security-area.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The operators the record conditions use; a subset of the filter operators of the stores. */
 export type RecordConditionOp =
@@ -110,8 +111,8 @@ export interface RecordAccess {
   $testReset(): void;
 }
 
-const QUERY_ACTION = token<string>('leyyo.security.QueryAction');
-const RECORD_ACTION = token<string>('leyyo.security.RecordAction');
+const QUERY_ACTION = token<string>(FQN.of('QueryAction'));
+const RECORD_ACTION = token<string>(FQN.of('RecordAction'));
 
 /** The branches as one part: none matches nothing, one is its own conditions, more an OR. */
 function anyOf(branches: readonly (readonly RecordCondition[])[]): RecordCondition[] | 'none' {

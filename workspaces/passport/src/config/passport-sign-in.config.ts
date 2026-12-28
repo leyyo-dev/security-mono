@@ -1,4 +1,5 @@
 import { Config, Field, Secret } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * How `passportSignIn` keeps the state of a sign-in between its start and the callback of the
@@ -6,7 +7,7 @@ import { Config, Field, Secret } from '@leyyo/core';
  * in a cookie, encrypted with a key of `SECURITY_PASSPORT_SECRET` (A256GCM), so no session store
  * is needed and every instance of the service can take the callback.
  */
-@Config('leyyo.security.PassportSignInConfig', { prefix: 'SECURITY_PASSPORT' })
+@Config(FQN, { prefix: 'SECURITY_PASSPORT' })
 export class PassportSignInConfig {
   /**
    * The secret the state cookie is encrypted with, at least 32 bytes; the same on every instance.

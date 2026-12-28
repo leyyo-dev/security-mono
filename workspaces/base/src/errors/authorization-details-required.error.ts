@@ -1,5 +1,5 @@
 import { ErrorDef, ForbiddenError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The token has no authorization details (`authorization_details`) of the type the route needs. */
 @ErrorDef(FQN, {

@@ -1,5 +1,5 @@
 import { ErrorDef, UnauthorizedError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The strategy refused the sign-in: the user cancelled it at the identity provider, the `state` of

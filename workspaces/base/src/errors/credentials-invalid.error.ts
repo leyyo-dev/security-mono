@@ -1,5 +1,5 @@
 import { ErrorDef, UnauthorizedError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * A credential of a scheme (a user and a password, an API key) is malformed or wrong; never

@@ -36,6 +36,7 @@ import { permissionEvaluation, resourceOf } from './permission-evaluation.ts';
 import { isAcceptedMachine } from './token-checks.ts';
 import { claimTexts } from './claim-texts.ts';
 import { permissionLoad } from './permission-load.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 // MQTT messages come from devices and other outside callers: their handlers run in an `mqtt`
 // context (leyyo/mqtt-mono). Newer @leyyo/core lists it among its built-in contexts; adding it again
@@ -83,10 +84,10 @@ function claimValues(ctx: HandlerContext, claim: string): readonly string[] {
 const anyOf = (have: readonly string[], wanted: readonly string[]): boolean =>
   wanted.some((w) => have.includes(w));
 
-const authenticateDef = builtin('leyyo.security.Authenticate', () =>
+const authenticateDef = builtin(FQN.of('Authenticate'), () =>
   securityMiddleware(
     defineCheck<readonly string[] | undefined>({
-      fqn: 'leyyo.security.Authenticate',
+      fqn: FQN.of('Authenticate'),
       contexts: SECURED_CONTEXTS,
       // `authenticates`: the HTTP server runs it on the main thread for an isolated route.
       tags: ['security', 'authenticates'],
@@ -118,10 +119,10 @@ export const Authenticate = authenticateDef.factory((...schemes: string[]) =>
   authenticateDef.decorate(schemes),
 );
 
-const checkIssuerDef = builtin('leyyo.security.CheckIssuer', () =>
+const checkIssuerDef = builtin(FQN.of('CheckIssuer'), () =>
   securityMiddleware(
     defineCheck<readonly string[]>({
-      fqn: 'leyyo.security.CheckIssuer',
+      fqn: FQN.of('CheckIssuer'),
       contexts: SECURED_CONTEXTS,
       tags: ['security'],
       after: [Authenticate],
@@ -137,10 +138,10 @@ export const CheckIssuer = checkIssuerDef.factory((...issuers: string[]) =>
   checkIssuerDef.decorate(issuers),
 );
 
-const checkAudienceDef = builtin('leyyo.security.CheckAudience', () =>
+const checkAudienceDef = builtin(FQN.of('CheckAudience'), () =>
   securityMiddleware(
     defineCheck<readonly string[]>({
-      fqn: 'leyyo.security.CheckAudience',
+      fqn: FQN.of('CheckAudience'),
       contexts: SECURED_CONTEXTS,
       tags: ['security'],
       after: [Authenticate],
@@ -156,10 +157,10 @@ export const CheckAudience = checkAudienceDef.factory((...audiences: string[]) =
   checkAudienceDef.decorate(audiences),
 );
 
-const requireScopeDef = builtin('leyyo.security.RequireScope', () =>
+const requireScopeDef = builtin(FQN.of('RequireScope'), () =>
   securityMiddleware(
     defineCheck<readonly string[]>({
-      fqn: 'leyyo.security.RequireScope',
+      fqn: FQN.of('RequireScope'),
       contexts: SECURED_CONTEXTS,
       tags: ['security'],
       repeat: 'multiple',
@@ -179,10 +180,10 @@ export const RequireScope = requireScopeDef.factory((...scopes: string[]) =>
   requireScopeDef.decorate(scopes),
 );
 
-const loadPermissionsDef = builtin('leyyo.security.LoadPermissions', () =>
+const loadPermissionsDef = builtin(FQN.of('LoadPermissions'), () =>
   securityMiddleware(
     defineCheck({
-      fqn: 'leyyo.security.LoadPermissions',
+      fqn: FQN.of('LoadPermissions'),
       contexts: SECURED_CONTEXTS,
       // `loads-grants`: the HTTP server runs it on the main thread for an isolated route.
       tags: ['security', 'loads-grants'],
@@ -331,9 +332,9 @@ export const HasGroup: NameRule<GroupName> = listRule('HasGroup', 'hasGroup', Lo
 /** None of the user groups may be held; a deny always wins. 403 otherwise. */
 export const DenyGroup: NameRule<GroupName> = listRule('DenyGroup', 'denyGroup', LoadPermissions);
 
-const publicDef = builtin('leyyo.security.Public', () =>
+const publicDef = builtin(FQN.of('Public'), () =>
   registry.define({
-    fqn: 'leyyo.security.Public',
+    fqn: FQN.of('Public'),
     targets: ['class', 'method'],
     // `opens-security`: the handler compiler of leyyo/core drops the security middleware by it.
     tags: ['security', 'opens-security'],
@@ -348,12 +349,12 @@ const publicDef = builtin('leyyo.security.Public', () =>
  */
 export const Public = publicDef.factory(() => publicDef.decorate());
 
-const log = logger.named('leyyo.security.ReadCaller');
+const log = logger.named(FQN.of('ReadCaller'));
 
-const readCallerDef = builtin('leyyo.security.ReadCaller', () =>
+const readCallerDef = builtin(FQN.of('ReadCaller'), () =>
   securityMiddleware(
     defineCheck({
-      fqn: 'leyyo.security.ReadCaller',
+      fqn: FQN.of('ReadCaller'),
       contexts: SECURED_CONTEXTS,
       // Not tagged `security`: `@Public` must not drop it, it is what still reads the caller there.
       tags: ['reads-caller'],

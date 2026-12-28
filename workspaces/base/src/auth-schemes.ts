@@ -18,6 +18,7 @@ import { CarriedSecurityProvider } from './carried-security.ts';
 import { securityArea } from './security-area.ts';
 import { isMachineCall, isTrustedActor } from './token-checks.ts';
 import type { SecurityProvider } from './security-provider.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** One way a caller proves who it is: a JWT, a user and a password, an API key, ... */
 export interface AuthScheme {
@@ -88,7 +89,7 @@ export interface AuthSchemes {
   schemesOf(cls: AnyClass, member: string): readonly string[] | undefined;
 }
 
-const AUTHENTICATE = 'leyyo.security.Authenticate';
+const AUTHENTICATE = FQN.of('Authenticate');
 
 class AuthSchemesImpl implements AuthSchemes {
   async authenticate(ctx: HandlerContext, names: readonly string[]): Promise<boolean> {

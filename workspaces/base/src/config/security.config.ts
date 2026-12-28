@@ -1,8 +1,9 @@
 import { Config, Field } from '@leyyo/core';
 import type { FieldAccessDefault } from '../field-access-default.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The settings of the token checks, read from `SECURITY_*`. */
-@Config('leyyo.security.SecurityConfig', { prefix: 'SECURITY' })
+@Config(FQN, { prefix: 'SECURITY' })
 export class SecurityConfig {
   /** `SECURITY_RESOURCE_ID`: the audience of this service, for `@AllowOwnAudience`. */
   @Field('string')

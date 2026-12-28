@@ -11,6 +11,7 @@ import { Authenticate, FORBIDDEN, SECURED_CONTEXTS } from './security.ts';
 import { ClaimRequiredError } from './errors/claim-required.error.ts';
 import { ClaimDeniedError } from './errors/claim-denied.error.ts';
 import { claimPath } from './claim-path.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** A claim and the values a rule names; `values` is empty for `@RequireClaim`. */
 interface ClaimRule {
@@ -77,9 +78,9 @@ function checkRule(decorator: string, isValueRequired: boolean) {
   };
 }
 
-const skipClaimDef = builtin('leyyo.security.SkipClaim', () =>
+const skipClaimDef = builtin(FQN.of('SkipClaim'), () =>
   registry.define<string, 'method'>({
-    fqn: 'leyyo.security.SkipClaim',
+    fqn: FQN.of('SkipClaim'),
     targets: ['method'],
     repeat: 'multiple',
     tags: ['security'],

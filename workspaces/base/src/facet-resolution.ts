@@ -2,6 +2,7 @@ import { builtin, DeveloperError, registry, type AnyClass } from '@leyyo/core';
 import { securityArea } from './security-area.ts';
 import type { FieldOperation } from './field-operation.ts';
 import type { PermissionScope } from './permission-evaluation.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What a facet resolver is asked. */
 export interface FacetQuestion {
@@ -35,9 +36,9 @@ class FacetResolutionImpl implements FacetResolution {
 /** How the facets of the process are decided. */
 export const facetResolution: FacetResolution = new FacetResolutionImpl();
 
-const facetDef = builtin('leyyo.security.Facet', () =>
+const facetDef = builtin(FQN.of('Facet'), () =>
   registry.define<string, 'field'>({
-    fqn: 'leyyo.security.Facet',
+    fqn: FQN.of('Facet'),
     targets: ['field'],
     inherit: 'inherit',
     category: 'field',

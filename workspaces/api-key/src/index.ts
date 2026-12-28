@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { ApiKeyAuthConfig } from './config/api-key-auth.config.ts';
 export {

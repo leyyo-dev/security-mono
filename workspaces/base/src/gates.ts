@@ -14,6 +14,7 @@ import type { PermissionScope } from './permission-evaluation.ts';
 import { Authenticate, FORBIDDEN, LoadPermissions, SECURED_CONTEXTS } from './security.ts';
 import { GateClosedError } from './errors/gate-closed.error.ts';
 import { securityArea } from './security-area.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * What a gate is asked about: the call (`scope`) and, when an evaluator asks for a grant, the
@@ -224,10 +225,10 @@ const gatesImpl = new GatesImpl();
 /** The named gates of the process. */
 export const gates: Gates = gatesImpl;
 
-const gateDef = builtin('leyyo.security.Gate', () =>
+const gateDef = builtin(FQN.of('Gate'), () =>
   securityMiddleware(
     defineCheck<readonly string[]>({
-      fqn: 'leyyo.security.Gate',
+      fqn: FQN.of('Gate'),
       contexts: SECURED_CONTEXTS,
       tags: ['security'],
       repeat: 'multiple',
@@ -256,9 +257,9 @@ const gateDef = builtin('leyyo.security.Gate', () =>
  */
 export const Gate = gateDef.factory((...names: string[]) => gateDef.decorate(names));
 
-const gateHandlerDef = builtin('leyyo.security.GateHandler', () =>
+const gateHandlerDef = builtin(FQN.of('GateHandler'), () =>
   registry.define<string, 'method'>({
-    fqn: 'leyyo.security.GateHandler',
+    fqn: FQN.of('GateHandler'),
     targets: ['method'],
     repeat: 'multiple',
     requiresClass: [registry.get('leyyo.core.Injectable')],
@@ -269,7 +270,7 @@ const gateHandlerDef = builtin('leyyo.security.GateHandler', () =>
       }
     },
     onDecorate(_name, context) {
-      if (context.kind === 'method' && (context.private || context.static)) {
+      if (context.private || context.static) {
         throw new DeveloperError(
           'leyyo.security.gate.invalid-handler',
           `@GateHandler must be on a public instance method: ${String(context.name)}`,

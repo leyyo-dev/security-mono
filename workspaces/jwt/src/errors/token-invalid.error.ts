@@ -1,5 +1,5 @@
 import { ErrorDef, UnauthorizedError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The token cannot be accepted: malformed, a wrong signature, or a claim that does not fit

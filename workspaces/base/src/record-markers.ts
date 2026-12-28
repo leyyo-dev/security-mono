@@ -1,4 +1,5 @@
 import { builtin, DeveloperError, registry, type AnyClass } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * What the markers of a record class say: which field holds the owner, the parent record, the
@@ -57,9 +58,9 @@ const classificationDef = fieldMarker('Classification');
 /** Marks the field holding the classification of the record (public, confidential, ...). */
 export const Classification = classificationDef.factory(() => classificationDef.decorate());
 
-const boundaryDef = builtin('leyyo.security.Boundary', () =>
+const boundaryDef = builtin(FQN.of('Boundary'), () =>
   registry.define<string, 'field'>({
-    fqn: 'leyyo.security.Boundary',
+    fqn: FQN.of('Boundary'),
     targets: ['field'],
     inherit: 'inherit',
     tags: ['security', 'record-marker'],
@@ -79,9 +80,9 @@ const boundaryDef = builtin('leyyo.security.Boundary', () =>
  */
 export const Boundary = boundaryDef.factory((model: string) => boundaryDef.decorate(model));
 
-const containsDef = builtin('leyyo.security.Contains', () =>
+const containsDef = builtin(FQN.of('Contains'), () =>
   registry.define<RecordRef, 'class'>({
-    fqn: 'leyyo.security.Contains',
+    fqn: FQN.of('Contains'),
     targets: ['class'],
     repeat: 'multiple',
     inherit: 'inherit',

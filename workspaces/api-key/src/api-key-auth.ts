@@ -9,8 +9,9 @@ import {
 import { caller, CallerSettings } from '@leyyo/caller';
 import { CredentialsInvalidError, type AuthScheme } from '@leyyo/security';
 import { ApiKeyAuthConfig } from './config/api-key-auth.config.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.security.ApiKeyAuth');
+const log = logger.named(FQN.of('ApiKeyAuth'));
 
 /** Who a key belongs to, as the verifier of the application answers. */
 export interface ApiKeyIdentity {

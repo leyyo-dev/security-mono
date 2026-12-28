@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { JwtAuthConfig } from './config/jwt-auth.config.ts';
 export { KeySetUnavailableError } from './errors/key-set-unavailable.error.ts';

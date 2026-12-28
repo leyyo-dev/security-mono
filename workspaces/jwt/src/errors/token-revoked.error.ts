@@ -1,5 +1,5 @@
 import { ErrorDef, UnauthorizedError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The session (`sid`) or the token (`jti`) was revoked (`isSessionRevoked`, `isTokenRevoked` of

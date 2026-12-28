@@ -11,6 +11,7 @@ import {
   type LocalJWKSet,
 } from 'jose';
 import { KeySetUnavailableError } from './errors/key-set-unavailable.error.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 const DECODER = new TextDecoder();
 
@@ -41,7 +42,7 @@ const BACKOFF: RetryOptions = { times: 1, delayMs: 1_000, maxDelayMs: 60_000, ji
  */
 const STALE_WAIT_MS = 500;
 
-const log = logger.named('leyyo.security.jwt.RemoteKeySet');
+const log = logger.named(FQN.of('jwt.RemoteKeySet'));
 
 /**
  * The key set of an identity provider, fetched from its URL and kept: the last good set is used

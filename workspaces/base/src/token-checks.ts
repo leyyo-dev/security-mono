@@ -2,6 +2,7 @@ import { AUTH_CLAIMS, builtin, config, registry, type HandlerContext } from '@le
 import { SecurityConfig } from './config/security.config.ts';
 import { securityArea } from './security-area.ts';
 import { SecurityProvider } from './security-provider.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * The checks of the token that are not claim comparisons; the security provider decides them
@@ -34,9 +35,9 @@ class TokenChecksImpl implements TokenChecks {
 /** The token checks of the process. */
 export const tokenChecks: TokenChecks = new TokenChecksImpl();
 
-const allowM2mDef = builtin('leyyo.security.AllowM2m', () =>
+const allowM2mDef = builtin(FQN.of('AllowM2m'), () =>
   registry.define({
-    fqn: 'leyyo.security.AllowM2m',
+    fqn: FQN.of('AllowM2m'),
     targets: ['class', 'method'],
     tags: ['security'],
   }),

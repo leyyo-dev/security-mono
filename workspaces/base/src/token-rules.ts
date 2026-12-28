@@ -26,6 +26,7 @@ import { AuthMethodRequiredError } from './errors/auth-method-required.error.ts'
 import { AuthTooOldError } from './errors/auth-too-old.error.ts';
 import { TokenNotBoundError } from './errors/token-not-bound.error.ts';
 import { AuthorizationDetailsRequiredError } from './errors/authorization-details-required.error.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The families of the token checks, for `@SkipTokenCheck`. */
 export type TokenCheckFamily =
@@ -39,9 +40,9 @@ export type TokenCheckFamily =
   | 'bound'
   | 'authorization-details';
 
-const skipDef = builtin('leyyo.security.SkipTokenCheck', () =>
+const skipDef = builtin(FQN.of('SkipTokenCheck'), () =>
   registry.define<readonly TokenCheckFamily[]>({
-    fqn: 'leyyo.security.SkipTokenCheck',
+    fqn: FQN.of('SkipTokenCheck'),
     targets: ['method'],
     repeat: 'multiple',
     tags: ['security'],

@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { PassportSignInConfig } from './config/passport-sign-in.config.ts';
 export { SignInFailedError } from './errors/sign-in-failed.error.ts';

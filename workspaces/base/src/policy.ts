@@ -50,6 +50,7 @@ import {
   type AbsentFields,
 } from './record-walk.ts';
 import { policedClassesOf } from './mapped-bases.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * Record-level authorization. The security checks answer "may the caller call this endpoint";
@@ -143,9 +144,9 @@ export interface PolicyEngine extends PolicyView<object> {
 /** What `@Policy` names: a record class, or the FQN of a class or of a shape. */
 export type PolicyRecord = AnyClass | string;
 
-const policyDef = builtin('leyyo.security.Policy', () =>
+const policyDef = builtin(FQN.of('Policy'), () =>
   registry.define<PolicyRecord, 'class'>({
-    fqn: 'leyyo.security.Policy',
+    fqn: FQN.of('Policy'),
     targets: ['class'],
     inherit: 'none',
     stereotype: 'policy',
@@ -319,7 +320,7 @@ export const Allow = allowDef.factory((...actions: string[]) => allowDef.decorat
 /** A rule that denies the actions when it returns `true`; a deny always wins. */
 export const Deny = denyDef.factory((...actions: string[]) => denyDef.decorate(actions));
 
-const log = logger.named('leyyo.security.Policy');
+const log = logger.named(FQN.of('Policy'));
 const securityLog = log.tagged('security');
 
 /** The outcome of the rules of a policy for one action. */
@@ -597,10 +598,10 @@ class PolicyEngineImpl implements PolicyEngine {
 /** The policy engine of the process. */
 export const policy: PolicyEngine = new PolicyEngineImpl();
 
-const loadSubjectDef = builtin('leyyo.security.LoadSubject', () =>
+const loadSubjectDef = builtin(FQN.of('LoadSubject'), () =>
   securityMiddleware(
     defineCheck({
-      fqn: 'leyyo.security.LoadSubject',
+      fqn: FQN.of('LoadSubject'),
       contexts: SECURED_CONTEXTS,
       tags: ['security'],
       after: [Authenticate, LoadPermissions],
@@ -1407,10 +1408,10 @@ class AnswerCheck {
   }
 }
 
-const authorizeDef = builtin('leyyo.security.Authorize', () =>
+const authorizeDef = builtin(FQN.of('Authorize'), () =>
   securityMiddleware(
     defineInterceptor<AuthorizeSpec>({
-      fqn: 'leyyo.security.Authorize',
+      fqn: FQN.of('Authorize'),
       contexts: SECURED_CONTEXTS,
       targets: ['method'],
       inherit: 'override',

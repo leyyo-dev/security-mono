@@ -1,11 +1,12 @@
 import { Config, Field, Secret } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * How the token of the caller is verified for `@Authenticate`. `SECURITY_JWT=off` refuses every
  * call that needs authentication; lists are separated by `;`. The key comes from
  * `SECURITY_JWT_JWKS_URL` (the key set of the identity provider) or `SECURITY_JWT_SECRET` (HS256).
  */
-@Config('leyyo.security.JwtAuthConfig', { prefix: 'SECURITY_JWT', switchable: true })
+@Config(FQN, { prefix: 'SECURITY_JWT', switchable: true })
 export class JwtAuthConfig {
   /**
    * The header read, `<scheme> <token>`; only from the request's headers, never from the query: a

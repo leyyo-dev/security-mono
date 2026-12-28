@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * How the `api-key` scheme reads the caller's key. `SECURITY_API_KEY=off` turns the scheme off:
  * its calls carry no credential of it.
  */
-@Config('leyyo.security.ApiKeyAuthConfig', { prefix: 'SECURITY_API_KEY', switchable: true })
+@Config(FQN, { prefix: 'SECURITY_API_KEY', switchable: true })
 export class ApiKeyAuthConfig {
   /** The header read. */
   @Field('leyyo.core.PlainText')
