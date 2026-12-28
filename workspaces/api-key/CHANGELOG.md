@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.20 (2026-12-28)
+
+leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)
+
 ## 2.0.19 (2026-12-28)
 
 jobs of queue and delayed take the security middleware again; RecordClassRef and ContainsRecord name the record rules (common-2286); leyyo extract in the hints (cli-1087)

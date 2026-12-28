@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-basic",
-  "version": "2.0.21",
+  "version": "2.0.22",
   "description": "The Basic scheme of the Leyyo security: a user and a password in Authorization: Basic, verified by the application",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -58,13 +58,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/caller": "^2.0.0",
-    "@leyyo/core": "^2.0.321",
+    "@leyyo/caller": "^2.0.23",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/security": "^2.0.44"
   },
   "devDependencies": {
-    "@leyyo/caller": "^2.0.0",
-    "@leyyo/core": "^2.0.321",
+    "@leyyo/caller": "^2.0.23",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/security": "*"
   }
 }
