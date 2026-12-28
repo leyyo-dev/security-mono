@@ -1,7 +1,14 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { Boundary, Classification, Contains, Owner, Parent, recordMarking } from '@leyyo/security';
+import {
+  Boundary,
+  Classification,
+  ContainsRecord,
+  Owner,
+  Parent,
+  recordMarking,
+} from '@leyyo/security';
 
 class Task {
   @Owner()
@@ -10,8 +17,8 @@ class Task {
   projectId?: string;
 }
 
-@Contains(Task)
-@Contains(() => Comment)
+@ContainsRecord(Task)
+@ContainsRecord(() => Comment)
 class Project {
   @Owner()
   ownerId?: string;
@@ -91,7 +98,7 @@ describe('record markers', () => {
     );
     assert.throws(() => Boundary(''), testMatch.error({ code: 'leyyo.security.record.no-model' }));
     assert.throws(
-      () => Contains(undefined as never),
+      () => ContainsRecord(undefined as never),
       testMatch.error({ code: 'leyyo.security.record.no-class' }),
     );
   });

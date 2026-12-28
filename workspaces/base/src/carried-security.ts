@@ -98,8 +98,8 @@ export class CarriedSecurityProvider extends SecurityProvider<undefined> {
         {
           where: `${ctx.host.name}.${ctx.member}`,
           provider: this._handover.provider,
-          hint: 'The grants come from the security provider, which stays on the main thread: it loads them before the worker starts for a route whose record says @LoadPermissions (in its chain or for the app). The record of the class does not say so, so leyyo gen was not run after the class changed, or the class is no isolated route.',
-          fix: 'Run leyyo gen and start again; for a class that is no route, load the grants on the main thread before calling it.',
+          hint: 'The grants come from the security provider, which stays on the main thread: it loads them before the worker starts for a route whose record says @LoadPermissions (in its chain or for the app). The record of the class does not say so, so leyyo extract was not run after the class changed, or the class is no isolated route.',
+          fix: 'Run leyyo extract and start again; for a class that is no route, load the grants on the main thread before calling it.',
         },
       );
     }

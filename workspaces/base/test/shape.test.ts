@@ -98,7 +98,7 @@ function useRecords(): void {
       package: { name: 'app' },
       packages: {},
       types: RECORDS,
-      // The signature leyyo gen writes for a handler without @Output.
+      // The signature leyyo extract writes for a handler without @Output.
       handlers: {
         'velo.parts.PartApi.recorded': { input: 'void', output: 'velo.parts.PartOrder[]' },
       },

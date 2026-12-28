@@ -82,7 +82,7 @@ export function checkKnown({ name }: RefNode, where: string): void {
         where,
         cause: e,
         hint: 'A record in an answer is decided by the policy of its type or of a type it extends. The type has no class and no record in types.json: the file is missing or older than the source, or the module of the class is not loaded.',
-        fix: `Run leyyo gen and ship assets/leyyo/types.json with the application, or import the module that defines ${name}.`,
+        fix: `Run leyyo extract and ship assets/leyyo/types.json with the application, or import the module that defines ${name}.`,
       },
     );
   }

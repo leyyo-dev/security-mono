@@ -594,7 +594,7 @@ any depth, also below a class without a policy (security-t347):
   its own comes before all of them; a parent without a policy changes nothing (security-t374). The
   check trusts `types.json`: a field type or a parent that nothing defines, as when the file is missing,
   fails the answer (500, `leyyo.security.policy.unknown-type`, security-t375), but an `extends` that a
-  stale file does not have yet cannot be seen. Let the CI run `leyyo gen --check`.
+  stale file does not have yet cannot be seen. Let the CI run `leyyo extract --check`.
 - **The record of the answer itself** needs a policy of its own class or of a class it extends in
   source: for a class made by `PickType`, or a type that only `types.json` says extends one,
   `@Authorize`, `policy.for`, `can`, `authorize` and `filter` fail with
@@ -668,7 +668,7 @@ and `total`). Where an exact `total` is needed, filter in the query with `@Autho
 
 ## Interface DTOs
 
-A DTO written as an interface or a type alias (a shape: `leyyo gen` writes its record into
+A DTO written as an interface or a type alias (a shape: `leyyo extract` writes its record into
 `src/assets/leyyo/types.json`) has no class in source; `@leyyo/core` makes one at its first use.
 Field rules and policies reach it as they reach a class.
 
@@ -714,7 +714,7 @@ Metadata of record classes, for the record checks and list filters a product pro
 `@AuthorizeQuery` / `@AuthorizeRecord`): `@Owner()` (the owner, never denied), `@Parent()` (the
 parent record), `@Classification()` (compared with the clearance), `@Boundary('location')` (a
 business object of a model; a fact of the record, never an actor) on fields, and
-`@Contains(Task)` (or `@Contains(() => Task)`) on a class that may be the parent of other
+`@ContainsRecord(Task)` (or `@ContainsRecord(() => Task)`) on a class that may be the parent of other
 records (security-t89). `recordMarking.of(Project)` gives the fields by marker, with those of parent classes; a
 marker on two fields (or a boundary model twice) is a `DeveloperError`
 (`leyyo.security.record.marker-twice`). The markers are facts the record rules trust, so the store guards them

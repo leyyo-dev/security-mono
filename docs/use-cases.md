@@ -309,7 +309,7 @@ query condition for those ORMs; markers such as owner, parent, classification an
 modelled by each team.
 
 **What Leyyo offers.** Record markers on the class (`@Owner`, `@Parent`, `@Classification`,
-`@Boundary`, `@Contains`), ACL tokens on every record, and two route decorators:
+`@Boundary`, `@ContainsRecord`), ACL tokens on every record, and two route decorators:
 `@AuthorizeQuery('see')` filters lists and reports in the query; `@AuthorizeRecord('update')`
 makes hidden records not found for reads and writes, and refuses storing a record where the
 caller could not see it. `recordAccess.conditions(action, cls)` builds the conditions from the

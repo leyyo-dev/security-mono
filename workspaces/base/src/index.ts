@@ -142,13 +142,13 @@ export { PlainTextCredentialsError } from './errors/plain-text-credentials.error
 export {
   Boundary,
   Classification,
-  Contains,
+  ContainsRecord,
   Owner,
   Parent,
   recordMarking,
   type RecordMarkers,
   type RecordMarking,
-  type RecordRef,
+  type RecordClassRef,
 } from './record-markers.ts';
 export { RecordAccessConfig } from './config/record-access.config.ts';
 export {

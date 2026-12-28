@@ -276,8 +276,8 @@ function unknownRecord(fqn: string, policyClass?: AnyClass): DeveloperError {
     {
       record: fqn,
       ...(policyClass === undefined ? {} : { policy: nameOf(policyClass) }),
-      hint: 'A record named by its FQN is a class with that FQN or an interface DTO whose record is in types.json (written by leyyo gen).',
-      fix: `Check the spelling of ${fqn}; for an interface DTO run leyyo gen so types.json has its record.`,
+      hint: 'A record named by its FQN is a class with that FQN or an interface DTO whose record is in types.json (written by leyyo extract).',
+      fix: `Check the spelling of ${fqn}; for an interface DTO run leyyo extract so types.json has its record.`,
     },
   );
 }
@@ -696,7 +696,7 @@ function uncounted(pagination: object, read: number): object {
 const outputNodes = new WeakMap<AnyClass, Map<string, TypeNode | null>>();
 
 /**
- * The output type of a handler: its `@Output`, or the signature `leyyo gen` recorded in
+ * The output type of a handler: its `@Output`, or the signature `leyyo extract` recorded in
  * `types.json`. Read once per handler; `null` when it has none.
  */
 function outputNodeOf(host: AnyClass, member: string): TypeNode | null {

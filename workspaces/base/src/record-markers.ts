@@ -16,12 +16,12 @@ export interface RecordMarkers {
   readonly classification: string | undefined;
   /** The field of each boundary model (`@Boundary('location')`), by model. */
   readonly boundaries: Readonly<Record<string, string>>;
-  /** The record classes this one may contain (`@Contains`), so it may be their parent. */
+  /** The record classes this one may contain (`@ContainsRecord`), so it may be their parent. */
   readonly contains: readonly AnyClass[];
 }
 
 /** A record class, or a function giving it, for classes defined later in the file. */
-export type RecordRef = AnyClass | (() => AnyClass);
+export type RecordClassRef = AnyClass | (() => AnyClass);
 
 /** Reads the markers of record classes. */
 export interface RecordMarking {
@@ -80,9 +80,9 @@ const boundaryDef = builtin(FQN.of('Boundary'), () =>
  */
 export const Boundary = boundaryDef.factory((model: string) => boundaryDef.decorate(model));
 
-const containsDef = builtin(FQN.of('Contains'), () =>
-  registry.define<RecordRef, 'class'>({
-    fqn: FQN.of('Contains'),
+const containsDef = builtin(FQN.of('ContainsRecord'), () =>
+  registry.define<RecordClassRef, 'class'>({
+    fqn: FQN.of('ContainsRecord'),
     targets: ['class'],
     repeat: 'multiple',
     inherit: 'inherit',
@@ -91,10 +91,10 @@ const containsDef = builtin(FQN.of('Contains'), () =>
       if (typeof ref !== 'function') {
         throw new DeveloperError(
           'leyyo.security.record.no-class',
-          '@Contains needs a record class',
+          '@ContainsRecord needs a record class',
           {
             hint: 'A record may be the parent of the records it declares; opt-in per entity.',
-            fix: '@Contains(Task), or @Contains(() => Task) for a class defined later.',
+            fix: '@ContainsRecord(Task), or @ContainsRecord(() => Task) for a class defined later.',
           },
         );
       }
@@ -102,13 +102,15 @@ const containsDef = builtin(FQN.of('Contains'), () =>
   }),
 );
 /**
- * Declares that a record may contain records of another class (`@Contains(Task)` on `Project`), so
+ * Declares that a record may contain records of another class (`@ContainsRecord(Task)` on `Project`), so
  * their ACL may inherit from it through `@Parent`.
  */
-export const Contains = containsDef.factory((record: RecordRef) => containsDef.decorate(record));
+export const ContainsRecord = containsDef.factory((record: RecordClassRef) =>
+  containsDef.decorate(record),
+);
 
 /** Whether a ref is a class (has a prototype of its own) rather than a function giving one. */
-function classOf(ref: RecordRef): AnyClass {
+function classOf(ref: RecordClassRef): AnyClass {
   return Object.prototype.hasOwnProperty.call(ref, 'prototype') && ref.prototype !== undefined
     ? (ref as AnyClass)
     : (ref as () => AnyClass)();
@@ -151,7 +153,7 @@ class RecordMarkingImpl implements RecordMarking {
       contains: Object.freeze(
         registry
           .decoratorsOf(cls, { def: containsDef })
-          .map((e) => classOf(e.options as RecordRef)),
+          .map((e) => classOf(e.options as RecordClassRef)),
       ),
     });
   }

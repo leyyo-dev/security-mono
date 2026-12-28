@@ -51,7 +51,17 @@ registry.defineContext('mcp');
  * Contexts with a caller: incoming work that can carry credentials.
  * @internal
  */
-export const SECURED_CONTEXTS = ['http', 'graphql', 'ws', 'grpc', 'mqtt', 'mcp', 'event'];
+export const SECURED_CONTEXTS = [
+  'http',
+  'graphql',
+  'ws',
+  'grpc',
+  'mqtt',
+  'mcp',
+  'event',
+  'queue',
+  'delayed',
+];
 
 const UNAUTHENTICATED: CheckFailure = UnauthorizedError;
 /** @internal */
