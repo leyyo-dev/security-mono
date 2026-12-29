@@ -33,14 +33,13 @@ Security of the Leyyo platform for Node.js: the security area and its providers,
 
 Workspaces (each versions on its own):
 
-- `workspaces/base`: `@leyyo/security`, the base package: the decorators, the `security` area,
-  `SecurityProvider`, `SecuritySetup` and `PlainSecurityProvider` (`x-be-component`).
-- `workspaces/jwt`: `@leyyo/security-jwt`, `JwtSecurityProvider` with the `jwt` scheme
-  (`x-be-component`).
-- `workspaces/basic`: `@leyyo/security-basic`, the `basic` scheme (`x-be-component`).
-- `workspaces/api-key`: `@leyyo/security-api-key`, the `api-key` scheme (`x-be-component`).
-- `workspaces/passport`: `@leyyo/security-passport`, federated sign-in with Passport strategies by
-  name (`x-be-component`).
+| Workspace                                                                            | Package                                                                              | What it is                                                                                                                                 |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| [base](https://github.com/leyyo-dev/security-mono/tree/main/workspaces/base)         | [`@leyyo/security`](https://www.npmjs.com/package/@leyyo/security)                   | the base package: the decorators, the `security` area, `SecurityProvider`, `SecuritySetup` and `PlainSecurityProvider` (`x-be-component`). |
+| [jwt](https://github.com/leyyo-dev/security-mono/tree/main/workspaces/jwt)           | [`@leyyo/security-jwt`](https://www.npmjs.com/package/@leyyo/security-jwt)           | `JwtSecurityProvider` with the `jwt` scheme (`x-be-component`).                                                                            |
+| [basic](https://github.com/leyyo-dev/security-mono/tree/main/workspaces/basic)       | [`@leyyo/security-basic`](https://www.npmjs.com/package/@leyyo/security-basic)       | the `basic` scheme (`x-be-component`).                                                                                                     |
+| [api-key](https://github.com/leyyo-dev/security-mono/tree/main/workspaces/api-key)   | [`@leyyo/security-api-key`](https://www.npmjs.com/package/@leyyo/security-api-key)   | the `api-key` scheme (`x-be-component`).                                                                                                   |
+| [passport](https://github.com/leyyo-dev/security-mono/tree/main/workspaces/passport) | [`@leyyo/security-passport`](https://www.npmjs.com/package/@leyyo/security-passport) | federated sign-in with Passport strategies by name (`x-be-component`).                                                                     |
 
 `@leyyo/security-entity` (the record rules on the repositories of `@leyyo/entity`) lives in
 leyyo/entity-mono since 2026-11-16, under the same name.
