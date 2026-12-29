@@ -20,6 +20,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Authentication, access policies, and field-level security rules._
+
 🟩 leyyo
 🟩 monorepo
 
