@@ -134,7 +134,8 @@ const checkIssuerDef = builtin(FQN.of('CheckIssuer'), () =>
     defineCheck<readonly string[]>({
       fqn: FQN.of('CheckIssuer'),
       contexts: SECURED_CONTEXTS,
-      tags: ['security'],
+      // `checks-token`: it asks about the token, not who may call the route.
+      tags: ['security', 'checks-token'],
       after: [Authenticate],
       failure: UNAUTHENTICATED,
       validate: nonEmpty('CheckIssuer'),
@@ -153,7 +154,8 @@ const checkAudienceDef = builtin(FQN.of('CheckAudience'), () =>
     defineCheck<readonly string[]>({
       fqn: FQN.of('CheckAudience'),
       contexts: SECURED_CONTEXTS,
-      tags: ['security'],
+      // `checks-token`: it asks about the token, not who may call the route.
+      tags: ['security', 'checks-token'],
       after: [Authenticate],
       failure: UNAUTHENTICATED,
       validate: nonEmpty('CheckAudience'),

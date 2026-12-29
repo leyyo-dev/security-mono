@@ -1,15 +1,19 @@
 import {
   builtin,
   callScope,
+  catalog,
   config,
   classOfNode,
   DeveloperError,
+  developerWarnings,
+  everyFieldVisible,
   fieldsOf,
   isDto,
   shapeClassOf,
   AUTH_SCHEME,
   GROUPS,
   Key,
+  lifecycleExtensions,
   logger,
   PERMISSIONS,
   ROLES,
@@ -309,10 +313,19 @@ function isSame(a: unknown, b: unknown, path: readonly object[] = []): boolean {
 /** Reads and applies the field rules of DTO and record classes. */
 export interface FieldAccessEngine {
   /**
-   * The rules of every field of the class that has some, by field name. Read on every call, so
-   * rules loaded later are seen.
+   * The rules of every field of the class that has some, by field name; read again when the
+   * registry changed, so rules loaded later are seen.
    */
   rulesOf(cls: AnyClass): ReadonlyMap<string, FieldRules>;
+  /**
+   * Warns at start of the fields nobody decided about: a class with field rules whose other fields
+   * have none is open for them, so a field added later is written and seen by everybody
+   * (`leyyo.security.field.unruled`, one warning per class with the names). A class (or one
+   * it was made from) that says its default with `@FieldAccess`, `open` or `deny`, is not asked
+   * about, nor one under `SECURITY_FIELD_ACCESS_DEFAULT=deny`; keys and path fields are left out.
+   * With `classes`, those only (a unit loaded after the start, `catalog.onLoaded`).
+   */
+  warnUnruled(classes?: readonly AnyClass[]): void;
   /** Whether the caller may see the field. */
   canView(cls: AnyClass, field: string, caller?: AccessCaller): boolean;
   /**
@@ -373,8 +386,44 @@ export interface FieldAccessEngine {
   ): void;
 }
 
+/** What is read of a class once, until the registry changes. */
+interface KeptClass {
+  readonly version: number;
+  readonly rules: ReadonlyMap<string, FieldRules>;
+  /** The default `@FieldAccess` of the class says; `undefined` when it says none. */
+  readonly ownDefault: FieldAccessDefault | undefined;
+}
+
 class FieldAccessEngineImpl implements FieldAccessEngine {
+  private readonly _kept = new WeakMap<AnyClass, KeptClass>();
+
   rulesOf(cls: AnyClass): ReadonlyMap<string, FieldRules> {
+    return this._keptOf(cls).rules;
+  }
+
+  /**
+   * The rules and the default of a class: every answer and every input asks them, so they are read
+   * again only when the registry changed (a rule loaded later raises its version; common-1892).
+   */
+  private _keptOf(cls: AnyClass): KeptClass {
+    const version = registry.$leyyo.version();
+    const kept = this._kept.get(cls);
+    if (kept?.version === version) {
+      return kept;
+    }
+    const own = registry
+      .decoratorsOf(cls, { def: fieldAccessDef })
+      .find((e) => e.member === undefined);
+    const read: KeptClass = {
+      version,
+      rules: this._readRules(cls),
+      ownDefault: (own?.options as FieldAccessOptions | undefined)?.default,
+    };
+    this._kept.set(cls, read);
+    return read;
+  }
+
+  private _readRules(cls: AnyClass): ReadonlyMap<string, FieldRules> {
     const rules = new Map<
       string,
       {
@@ -416,6 +465,32 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     return rules;
   }
 
+  warnUnruled(classes?: readonly AnyClass[]): void {
+    const guarded = new Set(
+      [...allowDefs.values(), ...denyDefs.values()].flatMap((def) =>
+        securityArea.classesOf(def, classes),
+      ),
+    );
+    for (const cls of guarded) {
+      const fields = this._unruledOf(cls);
+      if (fields.length === 0) {
+        continue;
+      }
+      const names = fields.join(', ');
+      developerWarnings.warn(
+        'leyyo.security.field.unruled',
+        `${cls.name} has field rules, but none for ${names}: everybody may see and write ${fields.length === 1 ? 'it' : 'them'}`,
+        {
+          target: cls.name,
+          fields,
+          hint: 'A field without a rule is open for every operation, so a field added later is seen and written by every caller until somebody thinks of a rule. The class says its default when it is meant.',
+          fix: `Put @FieldAccess({ default: 'deny' }) on ${cls.name} and a Can* rule on each field that callers use (SECURITY_FIELD_ACCESS_DEFAULT=deny does it for every class), or @FieldAccess({ default: 'open' }) when the other fields are open on purpose.`,
+        },
+        { cls },
+      );
+    }
+  }
+
   canView(cls: AnyClass, field: string, caller?: AccessCaller): boolean {
     return this.viewerOf(cls, caller)(field);
   }
@@ -424,7 +499,7 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     const rules = this.rulesOf(cls);
     const isDenied = this._deniedByDefault(cls);
     if (rules.size === 0 && isDenied === undefined) {
-      return () => true;
+      return everyFieldVisible;
     }
     const keys = isDenied === undefined ? undefined : this._keysOf(cls);
     const who = this._scopeOf(caller);
@@ -694,24 +769,66 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
     return isDeny;
   }
 
+  /**
+   * The fields of a guarded class that no rule names, without the keys, the path fields and those a
+   * guarded parent is already asked about; none when the default is said or denies.
+   */
+  private _unruledOf(cls: AnyClass): readonly string[] {
+    if (this._deniedByDefault(cls) !== undefined || this._saysDefault(cls)) {
+      return [];
+    }
+    const rules = this.rulesOf(cls);
+    const keys = this._keysOf(cls);
+    const parent: unknown = Object.getPrototypeOf(cls);
+    const parents = [
+      ...knownBasesOf(cls),
+      ...(typeof parent === 'function' && parent !== Function.prototype
+        ? [parent as AnyClass]
+        : []),
+    ];
+    const ofParents = new Set(
+      parents
+        .filter((base) => this.rulesOf(base).size > 0)
+        .flatMap((base) => fieldsOf(base).map((f) => f.name)),
+    );
+    return fieldsOf(cls)
+      .map((f) => f.name)
+      .filter((name) => !rules.has(name) && !keys.has(name) && !ofParents.has(name));
+  }
+
+  /** Whether the class, or one it was made from, says its default with `@FieldAccess`. */
+  private _saysDefault(cls: AnyClass): boolean {
+    // Each once: the records of types.json may extend each other in a circle.
+    const seen = new Set([cls]);
+    for (const current of seen) {
+      if (this._keptOf(current).ownDefault !== undefined) {
+        return true;
+      }
+      knownBasesOf(current).forEach((base) => seen.add(base));
+    }
+    return false;
+  }
+
   private _defaultsOf(
     cls: AnyClass,
     seen: ReadonlySet<AnyClass> = new Set(),
   ): boolean | ((field: string) => boolean) {
-    const own = registry
-      .decoratorsOf(cls, { def: fieldAccessDef })
-      .find((e) => e.member === undefined);
+    const own = this._keptOf(cls).ownDefault;
     if (own !== undefined) {
-      return (own.options as FieldAccessOptions).default === 'deny';
+      return own === 'deny';
+    }
+    const known = knownBasesOf(cls);
+    if (known.length === 0) {
+      return this._isDenyConfigured();
     }
     const inner = new Set([...seen, cls]);
-    const bases = knownBasesOf(cls)
+    const bases = known
       // Each once: the records of types.json may extend each other in a circle.
       .filter((base) => !inner.has(base))
       .map((base) => ({ base, isDeny: this._defaultsOf(base, inner) }));
     const [first] = bases;
     if (first === undefined) {
-      return config.isLoaded && config.get(SecurityConfig).fieldAccessDefault === 'deny';
+      return this._isDenyConfigured();
     }
     if (typeof first.isDeny === 'boolean' && bases.every((b) => b.isDeny === first.isDeny)) {
       return first.isDeny;
@@ -722,6 +839,11 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
       const holders = bases.filter((b) => fieldsOf(b.base).some((f) => f.name === field));
       return (holders.length > 0 ? holders : bases).some((b) => denies(b.isDeny, field));
     };
+  }
+
+  /** Whether the application denies by default; read on every question, as the setting may change. */
+  private _isDenyConfigured(): boolean {
+    return config.isLoaded && config.get(SecurityConfig).fieldAccessDefault === 'deny';
   }
 
   /**
@@ -813,3 +935,15 @@ class FieldAccessEngineImpl implements FieldAccessEngine {
 
 /** The field rules of the process. */
 export const fieldAccess: FieldAccessEngine = new FieldAccessEngineImpl();
+
+// At start, and for the classes of a unit loaded later: the fields of a guarded class that no rule
+// names are told of once, before somebody writes one of them (security-387).
+lifecycleExtensions.add({
+  name: FQN.of('FieldAccess'),
+  attach: () => {
+    fieldAccess.warnUnruled();
+    return catalog.onLoaded(({ classes }) => {
+      fieldAccess.warnUnruled(classes);
+    });
+  },
+});

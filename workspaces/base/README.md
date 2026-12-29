@@ -94,6 +94,12 @@ security-t385).
 `@FieldAccess({ default: 'open' })` opens one class again. Deny is not the default: it would
 refuse the fields of every DTO that has no rules at all (security-t292 to security-t294).
 
+What the open default leaves out is told at start: a class with field rules whose other fields have
+none gets one developer warning with their names (`leyyo.security.field.unruled`), so a
+`creditCents` added next to a guarded `role` is named before a customer writes it. Keys and path
+fields are not named, and a class that says its default with `@FieldAccess`, `deny` or `open`, is
+not asked about (security-t389, security-t390).
+
 **Behaviour change (2026-12-25):** a type made from a class (`PickType(Employee, ...)`,
 `Partial<Employee>`, an interface that extends it) keeps the field rules, the facets and the record
 markers of the fields it has (security-t379, security-t381); before, it had none and `salary` went

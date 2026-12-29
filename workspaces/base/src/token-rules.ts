@@ -79,7 +79,8 @@ function tokenCheck<O>(
       defineCheck<O>({
         fqn: `leyyo.security.${name}`,
         contexts: SECURED_CONTEXTS,
-        tags: ['security'],
+        // `checks-token`: it asks about the token, not who may call the route (server-783).
+        tags: ['security', 'checks-token'],
         repeat: 'multiple',
         after: [Authenticate],
         failure: FORBIDDEN,

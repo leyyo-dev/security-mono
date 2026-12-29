@@ -1,4 +1,4 @@
-import { describe, onTestFinished, test } from 'vitest';
+import { describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { attachSecurity } from './support.ts';
 
@@ -9,6 +9,7 @@ import {
   Container,
   defineEndpoint,
   defineHost,
+  developerWarnings,
   config,
   Field,
   Fqn,
@@ -18,6 +19,7 @@ import {
   registry,
   transform,
   type AccessCaller,
+  type AnyClass,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -35,6 +37,17 @@ import {
   permissionEvaluation,
   Resource,
 } from '@leyyo/security';
+
+/** The params of the warnings `fieldAccess.warnUnruled` gives for the classes. */
+function unruled(...classes: AnyClass[]): Record<string, unknown>[] {
+  const warned = vi.spyOn(developerWarnings, 'warn');
+  try {
+    fieldAccess.warnUnruled(classes);
+    return warned.mock.calls.map((c) => ({ ...c[2] }));
+  } finally {
+    warned.mockRestore();
+  }
+}
 
 class Employee {
   @Key()
@@ -552,5 +565,72 @@ describe('field rules', () => {
       id: 1,
       name: 'Ada',
     });
+  });
+
+  test('[security-t389] a guarded class names its fields without a rule at start, once, without its keys, its path fields and those its parent names', () => {
+    class Shopper {
+      @Key()
+      @Field('leyyo.core.Integer')
+      shopperId!: number;
+      @Path()
+      @Field('leyyo.core.PlainText')
+      shop!: string;
+      @Field('string')
+      @CanUpdate({ role: ['admin'] })
+      role!: string;
+      @Field('number')
+      creditCents!: number;
+    }
+    class Member extends Shopper {
+      @Field('string')
+      tier!: string;
+    }
+    class Plain {
+      @Field('string')
+      text!: string;
+    }
+    const told = unruled(Shopper, Member, Plain);
+    testMatch.same(
+      told.map((w) => [w['target'], w['fields']]),
+      [
+        ['Shopper', ['creditCents']],
+        ['Member', ['tier']],
+      ],
+    );
+  });
+
+  test('[security-t390] a class that says its default, deny or open, itself or through its parent, is not asked about; nor any under SECURITY_FIELD_ACCESS_DEFAULT=deny', () => {
+    @FieldAccess({ default: 'open' })
+    class OpenShopper {
+      @Field('string')
+      @CanUpdate({ role: ['admin'] })
+      role!: string;
+      @Field('number')
+      creditCents!: number;
+    }
+    class OpenMember extends OpenShopper {
+      @Field('string')
+      tier!: string;
+    }
+    @FieldAccess({ default: 'deny' })
+    class ClosedShopper {
+      @Field('string')
+      @CanUpdate({ role: ['admin'] })
+      role!: string;
+      @Field('number')
+      creditCents!: number;
+    }
+    testMatch.same(unruled(OpenShopper, OpenMember, ClosedShopper), []);
+    const loaded = config.isLoaded;
+    onTestFinished(() => {
+      config.$testReset();
+      if (loaded) {
+        config.load({ sources: [testTool.source({})] });
+      }
+    });
+    assert.equal(unruled(Employee).length, 1);
+    config.$testReset();
+    config.load({ sources: [testTool.source({ SECURITY_FIELD_ACCESS_DEFAULT: 'deny' })] });
+    testMatch.same(unruled(Employee), []);
   });
 });

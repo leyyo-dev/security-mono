@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.65 (2026-12-29)
+
+security: the field rules kept per class; one warning per class for the routes without a rule
+
 ## 2.0.64 (2026-12-28)
 
 leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)
