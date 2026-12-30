@@ -24,7 +24,7 @@ import {
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { caller } from '@leyyo/caller';
-import { Authenticate } from '@leyyo/security';
+import { Authenticate, revocations } from '@leyyo/security';
 import {
   JwtAuthConfig,
   KeySetUnavailableError,
@@ -562,6 +562,20 @@ describe('always-on token checks', () => {
       jwtAuth.verify(await hs256({ sub: 'u1', jti: 't-old' })),
       TokenRevokedError,
     );
+  });
+
+  test('[security-t430] a session or token the hub revoked fails, whatever the provider answers itself', async () => {
+    onTestFinished(() => {
+      revocations.$testReset();
+    });
+    jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
+    const token = await hs256({ sub: 'u1', sid: 's-hub', jti: 't-hub' });
+    assert.equal((await jwtAuth.verify(token)).sub, 'u1');
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    await revocations.$testApply({ kind: 'token', id: 't-hub', until });
+    await assert.rejects(jwtAuth.verify(token), testMatch.error({ params: { claim: 'jti' } }));
+    await revocations.$testApply({ kind: 'session', id: 's-hub', until });
+    await assert.rejects(jwtAuth.verify(token), testMatch.error({ params: { claim: 'sid' } }));
   });
 });
 

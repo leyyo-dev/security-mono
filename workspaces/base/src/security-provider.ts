@@ -152,6 +152,16 @@ export abstract class SecurityProvider<N = unknown> extends Provider<N> {
   }
 
   /**
+   * Forgets the grants kept for a user, so the next `loadPermissions` asks IAM again: called on
+   * every pod when the central application revokes them (`revocations`, kind `grants`). Does
+   * nothing by default; a provider that caches what `loadPermissions` answers overrides it.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the default keeps nothing; an override reads it
+  dropGrants(_userId: string): void | Promise<void> {
+    // Nothing is kept here.
+  }
+
+  /**
    * `@LoadSubject`: the caller as policies see it, written to `SUBJECT`; `false` answers 403. No
    * default.
    */

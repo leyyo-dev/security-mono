@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-jwt",
-  "version": "2.0.32",
+  "version": "2.0.33",
   "description": "The JWT scheme of the Leyyo security: verifies the JWT of the caller for @Authenticate of leyyo/core; wraps jose",
   "keywords": [
     "leyyo",
@@ -67,7 +67,7 @@
     "@leyyo/caller": "^2.0.26",
     "@leyyo/core": "^2.0.322",
     "@leyyo/http": "^2.0.75",
-    "@leyyo/security": "^2.0.32",
+    "@leyyo/security": "^2.0.66",
     "@leyyo/util-retry": "^2.0.15"
   },
   "devDependencies": {

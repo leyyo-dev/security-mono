@@ -578,6 +578,23 @@ out.
 
 **security-u314** security-t311, security-t312, security-t313
 
+## An administrator picks a permission from a list (2026-12-30)
+
+**Situation.** A role gets its permissions in an admin screen. Typed by hand, `voucher:confrim` is
+saved without a word and the user is still refused.
+
+**In NestJS.** The guards read free texts from metadata. Teams keep a seed file of permissions next
+to the code and forget to change one of the two.
+
+**What Leyyo offers.** Every service tells the central application what it checks when it starts:
+permissions, roles, groups, scopes and gates, with the routes and the fields behind each
+(`accessCatalog`, `security.declared`).
+
+**What it brings.** The screen offers a list with "opens `POST /vouchers/:id/confirm`" next to each
+name, and a grant that no service asks for any more can be found.
+
+**security-u435** security-t431, security-t432, security-t433, security-t434
+
 ## `@ApiKey` per route (planned, todo [6])
 
 **What Leyyo plans.** Where the key is read (`{ in: 'header' | 'query' | 'cookie', name }`) as an

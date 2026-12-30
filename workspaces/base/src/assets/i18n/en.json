@@ -28,5 +28,17 @@
   "leyyo.security.FieldAccessDefault": {
     "open": "Open",
     "deny": "Deny"
+  },
+  "leyyo.security.RevocationKind": {
+    "session": "Session",
+    "token": "Token",
+    "grants": "Grants"
+  },
+  "leyyo.security.AccessCheckKind": {
+    "permission": "Permission",
+    "role": "Role",
+    "group": "Group",
+    "scope": "Scope",
+    "gate": "Gate"
   }
 }

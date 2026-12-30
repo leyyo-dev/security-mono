@@ -131,7 +131,9 @@ Always on, no setting turns them off: the signature by a key of the key set (by 
 `nbf` and `iat` within the clock tolerance; `typ` one of `SECURITY_JWT_TYPES`; unknown `crit`
 headers refused. A provider built on it
 overrides `isSessionRevoked(sid)` and `isTokenRevoked(jti)` (both `false` by default) to refuse
-ended sessions and revoked or used tokens with `TokenRevokedError` (401).
+ended sessions and revoked or used tokens with `TokenRevokedError` (401). The sessions and tokens
+a central application revokes through the hub are refused without any override
+(`SECURITY_CAN_REVOKE_FROM_HUB`, "Revocations from the center" of `@leyyo/security`; security-t430).
 
 A call without the header gets 401. Every 401 of `@Authenticate` asks with `WWW-Authenticate:
 Bearer` (RFC 6750 3), among the challenges of the other schemes it tried. A token that cannot be accepted fails the call with its own

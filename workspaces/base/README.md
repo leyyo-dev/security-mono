@@ -316,6 +316,72 @@ of a gRPC call (`@leyyo/grpc`); the headers of a broker message (`@leyyo/broker`
 job (`@leyyo/queue` 2.0.59 or later), verified when it is handled, so a job without a valid token
 fails like a refused call. An own scheme reads it the same way.
 
+## Revocations from the center
+
+A token stays valid until it expires, so a session an administrator ended goes on in every service
+that only checks signatures. With `SECURITY_CAN_REVOKE_FROM_HUB=true` and a transport on the hub of
+`@leyyo/core`, the central application tells every pod what it took back:
+
+| Channel                | Direction               | Data                                             |
+| ---------------------- | ----------------------- | ------------------------------------------------ |
+| `security.revoked`     | down, every pod         | `{ service?, kind, id, until?, reason?, by? }`   |
+| `security.revocations` | asked when a pod starts | `{ service }`, answered `{ revocations: [...] }` |
+
+| `kind`    | `id`      | What a pod does                                                                      |
+| --------- | --------- | ------------------------------------------------------------------------------------ |
+| `session` | the `sid` | refuses every token of the session with `TokenRevokedError` (401), until `until`     |
+| `token`   | the `jti` | refuses that token, until `until`                                                    |
+| `grants`  | the user  | calls `dropGrants(userId)` of the security provider, so the next call asks IAM again |
+
+- `until` is the `exp` of the last token it can touch (ISO 8601); needed for `session` and `token`.
+  The pod forgets the revocation 5 minutes after it (security-t428). An access token of 10 minutes
+  keeps the list short.
+- The channel is listened to before the state is asked, and the state is added to what was heard,
+  so a pod that starts misses none (security-t425). The central application therefore answers every
+  revocation whose `until` has not passed. A pod that was cut off from the hub hears what it
+  missed only when it is sent again; sending one twice is safe.
+- Every message is signed like the others of the hub (`HUB_VERIFY_KEY`); in production the hub does
+  not start without a key, and a message without a valid signature is dropped (security-t426).
+- When the hub cannot be reached at start, the pod runs and asks again in the background: tokens
+  are accepted by their signature until then.
+- A provider that caches what `loadPermissions` answers overrides `dropGrants(userId)`; the default
+  does nothing, since without a cache every call asks IAM.
+- A pod keeps at most 100 000 sessions and 100 000 tokens; past it those that end soonest go, with
+  an `error` in the log (security-t429).
+- `revocations.onRevoked((r) => ...)` hears each one on every pod, to close what a session has open.
+
+The `jwt` scheme asks the list by itself, besides `isSessionRevoked` and `isTokenRevoked` of your
+provider (security-t430). A scheme of your own asks `revocations.isRevoked('session', sid)`.
+
+## The list of what an application checks
+
+An administrator grants permissions by name, so the names have to come from the code. With a
+transport on the hub of `@leyyo/core`, the service sends them up as `security.declared` when it
+starts (security-t433), and again after a lazy class was loaded (security-t434):
+
+```ts
+import { accessCatalog } from '@leyyo/security';
+
+accessCatalog.list();
+// [{ kind: 'permission', name: 'confirm', resource: 'voucher',
+//    endpoints: [{ handler: 'VoucherController.confirm', context: 'http',
+//                  method: 'POST', target: '/shop/vouchers/:id/confirm' }], fields: [] }, ...]
+```
+
+- The kinds are `permission`, `role`, `group`, `scope` and `gate`. `isDenied` marks one whose holder
+  is refused (`@DenyPermission`, `@DenyView`); `fields` names the fields a rule opens or closes.
+- Of a handler it is what really runs: with the checks of its class and of `pipeline.use`, without
+  those `@Public` drops (security-t431). An HTTP route has its method and path; the other
+  transports give the handler and its context.
+- A permission asked in code (`permissionCheck.has('export', 'report')`) shows in no decorator; add
+  it: `accessCatalog.add({ kind: 'permission', name: 'export', resource: 'report' })`.
+- The declaration is `{ service, checks, gates, unread }`: `gates` are those the service has, which a
+  grant may carry; `unread` are the lazy classes not loaded yet, so the list says when it is not
+  whole.
+- `leyyo list permission` gives the same from the sources, without running anything.
+
+It holds names only, no user and no grant, and nothing is read or sent without a transport.
+
 ## Permissions
 
 `@HasPermission` and `@DenyPermission` ask `permissionEvaluation`, and so does `permissionCheck` of

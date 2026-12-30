@@ -14,6 +14,7 @@ import {
 } from '@leyyo/core';
 import {
   claimTexts,
+  revocations,
   SecurityProvider,
   SecuritySetup,
   type AuthScheme,
@@ -148,7 +149,8 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
   /**
    * Whether the session (`sid`) of a verified token was ended, e.g. by a sign-out or an admin;
    * `false` by default. A provider built on it overrides it (and should cache); a revoked one
-   * fails with `TokenRevokedError`. A token without `sid` is not asked.
+   * fails with `TokenRevokedError`. A token without `sid` is not asked. The sessions the central
+   * application revokes (`revocations` of `@leyyo/security`) are refused without it.
    */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the default revokes nothing; an override reads it
   isSessionRevoked(_sessionId: string): boolean | Promise<boolean> {
@@ -311,13 +313,20 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
     }
   }
 
+  /** The revocations of the hub first (in memory), then those the provider answers itself. */
   private async _checkRevocation(payload: JWTPayload): Promise<void> {
     const session = this._text(payload['sid']);
-    if (session !== undefined && (await this.isSessionRevoked(session))) {
+    if (
+      session !== undefined &&
+      (revocations.isRevoked('session', session) || (await this.isSessionRevoked(session)))
+    ) {
       throw new TokenRevokedError({ claim: 'sid' });
     }
     const id = this._text(payload.jti);
-    if (id !== undefined && (await this.isTokenRevoked(id))) {
+    if (
+      id !== undefined &&
+      (revocations.isRevoked('token', id) || (await this.isTokenRevoked(id)))
+    ) {
       throw new TokenRevokedError({ claim: 'jti' });
     }
   }

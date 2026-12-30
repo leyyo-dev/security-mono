@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security",
-  "version": "2.0.65",
+  "version": "2.0.66",
   "description": "The security of a Leyyo service: the security decorators, record policies and field rules",
   "keywords": [
     "leyyo",
@@ -59,9 +59,10 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.326"
+    "@leyyo/core": "^2.0.328"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.326"
+    "@leyyo/common-testing": "^2.0.0",
+    "@leyyo/core": "^2.0.328"
   }
 }

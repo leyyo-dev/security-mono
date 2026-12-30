@@ -181,6 +181,28 @@ without a tenant share one scope. All three schemes write the identity through
 `callerWriter.identify`, which clears what the credential does not say. With no claim named the
 `jwt` scheme leaves the field alone, for an application that writes it itself.
 
+## Revocations from the center (security-399, 2026-12-30)
+
+- The list lives in the memory of each pod, not in Redis: it is asked on every verified token, and
+  it is short, since a revocation ends with the last token it touches. The center keeps the list
+  that counts and answers it at every start.
+- `isSessionRevoked` and `isTokenRevoked` stay the application's own; the `jwt` scheme asks the hub's
+  list besides them, not in their default answer, so an override cannot switch it off unseen.
+- One of a wrong shape is an `error`, not a `warn`: what it meant to revoke stays accepted.
+- Off by default, like every command of the hub.
+- `grants` is not kept: it only calls `dropGrants`. Leyyo caches no grants itself.
+
+## The list of what an application checks (security-400, 2026-12-30)
+
+- Read from the planned chain of each handler (`middlewareChains`), not from the decorators alone:
+  `@Public`, the class and `pipeline.use` change what is asked, and a list that is wrong about them
+  misleads who grants.
+- The path of a route comes from the server's own endpoints (`callEndpointTool.sourced`, matched by
+  `handler`), so this package knows no route decorator.
+- No setting turns it on: the transport is its consumer, as for the call endpoints.
+- Lazy classes are not loaded for it (that would undo their point); they are named in `unread`, and
+  the list goes up again, one second after the first of them loads.
+
 ## The params of `KeySetUnavailableError` (security-202, 2026-12-14)
 
 `jwksUrl`, `kid` and `status` stay public params. Every transport answers a 5xx whose class is not

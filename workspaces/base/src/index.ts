@@ -138,6 +138,23 @@ export {
   type Gates,
 } from './gates.ts';
 export { GateClosedError } from './errors/gate-closed.error.ts';
+export { AccessCheckKindItems, type AccessCheckKind } from './access-check-kind.ts';
+export {
+  accessCatalog,
+  type AccessCatalog,
+  type AccessCheck,
+  type AccessCheckInput,
+  type AccessDeclaration,
+  type AccessEndpoint,
+  type AccessField,
+} from './access-catalog.ts';
+export { RevocationKindItems, type RevocationKind } from './revocation-kind.ts';
+export {
+  revocations,
+  type RevocationListener,
+  type Revocations,
+  type SecurityRevocation,
+} from './revocations.ts';
 export { PlainTextCredentialsError } from './errors/plain-text-credentials.error.ts';
 export {
   Boundary,

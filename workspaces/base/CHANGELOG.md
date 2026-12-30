@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.66 (2026-12-30)
+
+security: sessions, tokens and users the center revokes (security-399), the catalog of what a service checks (security-400), audit kind hold
+
 ## 2.0.65 (2026-12-29)
 
 security: the field rules kept per class; one warning per class for the routes without a rule

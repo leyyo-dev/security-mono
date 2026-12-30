@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.33 (2026-12-30)
+
+security: sessions, tokens and users the center revokes (security-399), the catalog of what a service checks (security-400), audit kind hold
+
 ## 2.0.32 (2026-12-30)
 
 security: the tenant of the call from a verified claim (SECURITY_JWT_TENANT_CLAIM) or the verifier of a key or a password; audit events name it (caller-507)

@@ -37,4 +37,11 @@ export class SecurityConfig {
    */
   @Field('leyyo.security.FieldAccessDefault')
   fieldAccessDefault: FieldAccessDefault = 'open';
+  /**
+   * `SECURITY_CAN_REVOKE_FROM_HUB`: whether the central application may revoke sessions, tokens and
+   * loaded grants through the hub (`revocations`); off by default, so its channel is not even
+   * listened to.
+   */
+  @Field('boolean')
+  canRevokeFromHub = false;
 }
