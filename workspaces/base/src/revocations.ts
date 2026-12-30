@@ -5,6 +5,7 @@ import {
   logger,
   MultipleError,
   provider,
+  revocationSignal,
   systemInfo,
   testResets,
 } from '@leyyo/core';
@@ -49,7 +50,8 @@ export interface Revocations {
   isRevoked(kind: Exclude<RevocationKind, 'grants'>, id: string): boolean;
   /**
    * Adds a listener, called on every pod after a revocation was applied (to close what the session
-   * has open); a revocation may come more than once.
+   * has open; the connections of `@leyyo/websocket` close by themselves); a revocation may come
+   * more than once.
    * @returns A function that removes it.
    */
   onRevoked(listener: RevocationListener): () => void;
@@ -167,6 +169,8 @@ class RevocationsImpl implements Revocations {
       await this._collect(errors, () => provider.find(SecurityProvider)?.dropGrants(id));
     } else {
       this._ids[kind].add(id, Date.parse(until ?? '') + EXTRA_MS);
+      // Refused first, then told: a client whose connection closes does not get in again.
+      revocationSignal.report({ kind, id });
     }
     if (!isKnown) {
       log.info('a revocation of the hub is applied', {

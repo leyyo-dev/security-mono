@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.67 (2026-12-30)
+
+security: a revoked session or token is told to what keeps calls open (websocket-272)
+
 ## 2.0.66 (2026-12-30)
 
 security: sessions, tokens and users the center revokes (security-399), the catalog of what a service checks (security-400), audit kind hold

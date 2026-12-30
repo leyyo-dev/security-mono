@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, hub, hubSigning, provider, testResets } from '@leyyo/core';
+import { config, hub, hubSigning, provider, revocationSignal, testResets } from '@leyyo/core';
 import { MemoryHub } from '@leyyo/common-testing';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { revocations, SecurityProvider, SecuritySetup } from '@leyyo/security';
@@ -128,5 +128,21 @@ describe('the revocations of the hub', () => {
     );
     assert.equal(revocations.isRevoked('session', 's0'), false);
     assert.equal(revocations.isRevoked('session', 's100000'), true);
+  });
+
+  test('[security-t436] what keeps calls open hears a revoked session or token once it is refused; grants close nothing', async () => {
+    const heard: string[] = [];
+    const off = revocationSignal.listen({
+      name: 'test',
+      revoked: ({ kind, id }) => {
+        heard.push(`${kind}:${id}:${String(revocations.isRevoked(kind, id))}`);
+      },
+    });
+    const until = inAnHour();
+    const central = await open({}, [{ kind: 'session', id: 's0', until }]);
+    await central.publish('security.revoked', { kind: 'token', id: 't1', until });
+    await central.publish('security.revoked', { kind: 'grants', id: 'u1' });
+    off();
+    testMatch.same(heard, ['session:s0:true', 'token:t1:true']);
   });
 });

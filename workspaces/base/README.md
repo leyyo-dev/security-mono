@@ -348,7 +348,9 @@ that only checks signatures. With `SECURITY_CAN_REVOKE_FROM_HUB=true` and a tran
   does nothing, since without a cache every call asks IAM.
 - A pod keeps at most 100 000 sessions and 100 000 tokens; past it those that end soonest go, with
   an `error` in the log (security-t429).
-- `revocations.onRevoked((r) => ...)` hears each one on every pod, to close what a session has open.
+- The WebSocket connections of a revoked session or token close by themselves, on every pod
+  (`@leyyo/websocket`, through `revocationSignal` of `@leyyo/core`; security-t436).
+- `revocations.onRevoked((r) => ...)` hears each one on every pod, to close what else a session has open.
 
 The `jwt` scheme asks the list by itself, besides `isSessionRevoked` and `isTokenRevoked` of your
 provider (security-t430). A scheme of your own asks `revocations.isRevoked('session', sid)`.
