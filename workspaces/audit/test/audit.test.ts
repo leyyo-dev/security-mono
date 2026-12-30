@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   asl,
+  auditSignal,
   backgroundWork,
   BaseError,
   compileHandler,
@@ -19,7 +20,7 @@ import {
   testResets,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { caller } from '@leyyo/caller';
+import { caller, callerWriter } from '@leyyo/caller';
 import { outboxes, outboxTargets } from '@leyyo/outbox';
 import {
   audit,
@@ -380,6 +381,43 @@ describe('refused calls', () => {
     assert.equal(events()[0]?.action, 'order.cancel');
     const rest = events().find((e) => e.count !== undefined);
     assert.deepEqual([rest?.count, rest?.by], [500, {}]);
+  });
+});
+
+describe('what the packages of leyyo tell', () => {
+  test('[security-t419] sign-ins and settings are recorded; refused ones fold and are no second event, and no event has the session id', async () => {
+    auditSignal.report({ action: 'user.sign-in', kind: 'sign-in', user: 'before' });
+    receive();
+    await asl.run('http', async () => {
+      callerWriter.set('sessionId', 'secret-session-id');
+      auditSignal.report({ action: 'user.sign-in', kind: 'sign-in', user: 'u-1' });
+      auditSignal.report({
+        action: 'config.change',
+        kind: 'configure',
+        fields: ['orders.pageSize'],
+      });
+      auditSignal.report({ action: 'config.change', kind: 'configure', error: new Error('no') });
+      for (let index = 0; index < 3; index++) {
+        const error = new ForbiddenError();
+        const target = 'passport.google';
+        auditSignal.report({ action: 'user.sign-in', kind: 'sign-in', target, error });
+        errorReportHook.report({ source: 'call', error, status: 403, target: 'A.b' });
+      }
+      await Promise.resolve();
+    });
+    await audit.flush();
+    assert.deepEqual(
+      events().map((e) => [e.action, e.outcome, e.by.user, e.error, e.status, e.count]),
+      [
+        ['user.sign-in', 'succeeded', 'u-1', undefined, undefined, undefined],
+        ['config.change', 'succeeded', undefined, undefined, undefined, undefined],
+        ['config.change', 'failed', undefined, 'Error', undefined, undefined],
+        ['user.sign-in', 'refused', undefined, 'ForbiddenError', 403, 3],
+      ],
+    );
+    assert.equal(JSON.stringify(events()).includes('secret-session-id'), false);
+    assert.equal(new Set(events().map((e) => e.by.session)).size, 1);
+    assert.equal(events()[0]?.by.session?.length, 22);
   });
 });
 

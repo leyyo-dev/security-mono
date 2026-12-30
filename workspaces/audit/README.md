@@ -108,6 +108,21 @@ at a time; past that they are counted per handler, without the caller. They wait
 other events, so an attack neither fills the memory nor pushes out what people did. On an isolate
 host (an edge runtime) every call hands over its own events, so equal ones are not folded there.
 
+### Sign-ins and settings
+
+What the packages of leyyo tell through `auditSignal` of `@leyyo/core` is recorded too, without code
+of the application:
+
+| `action`                                                                         | `kind`      | From                                                                                                                                                   |
+| -------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `user.sign-in`                                                                   | `sign-in`   | `sessions.signIn(...)`, once the session is stored; a sign-in `@leyyo/security-passport` refused or could not finish (`target: 'passport.<strategy>'`) |
+| `user.sign-out`                                                                  | `sign-out`  | the session of a user ended with `destroy()`                                                                                                           |
+| `user.sign-out-everywhere`                                                       | `sign-out`  | `userSignOut.everywhere(userId)`                                                                                                                       |
+| `config.change`, `log-level.change`, `error-report.change`, `error-watch.change` | `configure` | a change of the hub (`@leyyo/app-hub`); `fields` names the keys, never a value                                                                         |
+
+A service that signs in with its own passwords or answers a token without a session records that
+itself: `audit.record({ action: 'user.sign-in', kind: 'sign-in', outcome: 'refused' })`.
+
 ## The event
 
 | Field                  | What                                                                                                            |
@@ -117,7 +132,7 @@ host (an edge runtime) every call hands over its own events, so equal ones are n
 | `action`, `outcome`    | what, and how it ended: `started`, `succeeded`, `failed`, `refused`                                             |
 | `kind`                 | the sort of work, for a receiver to map: `read`, `update`, `export`, `reveal`, `access`, ... (`AuditKindItems`) |
 | `at`                   | when, ISO 8601 in UTC                                                                                           |
-| `by`                   | `{ user, actor, client, session }` of `caller`; `actor` acts for the user                                       |
+| `by`                   | `{ user, actor, client, session }` of `caller`; `actor` acts for the user, `session` is a digest, never the id  |
 | `address`              | the address of the call (`caller.ip`)                                                                           |
 | `records`, `fields`    | the records and the names of the fields                                                                         |
 | `permission`, `reason` | by which permission, and why                                                                                    |

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.7 (2026-12-30)
+
+audit: sign-ins, sign-outs and settings changed from the hub are recorded; an event tells a digest of the session, never its id; passport tells refused sign-ins (security-395)
+
 ## 2.0.6 (2026-12-28)
 
 leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

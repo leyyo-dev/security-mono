@@ -1,4 +1,5 @@
 import {
+  auditSignal,
   CALL_REQUEST,
   CommonConfig,
   config,
@@ -240,7 +241,18 @@ class PassportSignInImpl implements PassportSignIn {
       options,
     );
     await this._keepState(ctx, session, before, cookie !== undefined, settings);
-    return this._answer(name, ctx, settled);
+    try {
+      return this._answer(name, ctx, settled);
+    } catch (e) {
+      // A success is told by who makes the session: until then nobody is signed in.
+      auditSignal.report({
+        action: 'user.sign-in',
+        kind: 'sign-in',
+        target: `passport.${name}`,
+        error: e,
+      });
+      throw e;
+    }
   }
 
   $testReset(): void {

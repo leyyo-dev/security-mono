@@ -1,5 +1,9 @@
+import { createHash } from 'node:crypto';
 import {
   asl,
+  auditSignal,
+  type AuditSignalEvent,
+  BaseError,
   config,
   DeveloperError,
   errorReportHook,
@@ -69,7 +73,8 @@ export interface Audit {
   in(tx: object): AuditWriter;
   /**
    * Attaches a receiver (`AuditHook`), or a transport, which sends the events on `audit.recorded`.
-   * From then on refused calls (401, 403, 429) are recorded too. Only the application attaches.
+   * From then on refused calls (401, 403, 429), sign-ins, sign-outs and settings changed from the
+   * hub are recorded too. Only the application attaches.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
@@ -87,7 +92,7 @@ class AuditImpl implements Audit {
   private _run: string | undefined;
   /** The errors `@Audited` recorded already: the refusal of the call is the same event. */
   private _known = new WeakSet();
-  private _unlisten: (() => void) | undefined;
+  private _unlisten: (() => void)[] = [];
 
   /**
    * For the packages of leyyo.
@@ -235,8 +240,9 @@ class AuditImpl implements Audit {
 
   $testReset(): void {
     this._hooks.$testReset();
-    this._unlisten?.();
-    this._unlisten = undefined;
+    for (const unlisten of this._unlisten.splice(0)) {
+      unlisten();
+    }
     this._store = undefined;
     this._run = undefined;
     this._known = new WeakSet();
@@ -260,13 +266,74 @@ class AuditImpl implements Audit {
   }
 
   private _listen(): void {
-    this._unlisten ??= errorReportHook.listen({
-      name: 'leyyo.security.Audit',
-      report: (e) => {
-        this._refused(e);
+    if (this._unlisten.length > 0) {
+      return;
+    }
+    const name = 'leyyo.security.Audit';
+    this._unlisten.push(
+      errorReportHook.listen({
+        name,
+        report: (e) => {
+          this._refused(e);
+        },
+        flush: () => this.flush(),
+      }),
+      auditSignal.listen({
+        name,
+        report: (e) => {
+          this._signalled(e);
+        },
+      }),
+    );
+  }
+
+  /** Records what a package of leyyo told: a sign-in, a sign-out, a setting changed from the hub. */
+  private _signalled(signal: AuditSignalEvent): void {
+    const { user, target, error, ...input } = signal;
+    if (error === undefined) {
+      this._buffer.add(this._signalEvent({ ...input, outcome: 'succeeded' }, { target }, user));
+      return;
+    }
+    // The refusal of the call that ends with it is no second event.
+    this.know(error);
+    const status = error instanceof BaseError ? error.params['$status'] : undefined;
+    const isRefused = typeof status === 'number' && REFUSED.includes(status);
+    const event = this._signalEvent(
+      { ...input, outcome: isRefused ? 'refused' : 'failed' },
+      {
+        target,
+        error: error instanceof Error ? error.name : 'unknown',
+        ...(isRefused ? { status } : {}),
       },
-      flush: () => this.flush(),
-    });
+      user,
+    );
+    if (isRefused) {
+      // Whoever guesses passwords cannot push the other events out.
+      this._fold(event);
+    } else {
+      this._buffer.add(event);
+    }
+  }
+
+  private _signalEvent(
+    input: AuditInput,
+    { target, ...extra }: Omit<AuditExtra, 'target'> & { readonly target: string | undefined },
+    user: string | undefined,
+  ): AuditEvent {
+    const event = this._event(input, { ...extra, ...(target === undefined ? {} : { target }) });
+    return user === undefined ? event : { ...event, by: { ...event.by, user } };
+  }
+
+  /** Keeps a refusal; equal ones become one event with a count. */
+  private _fold(event: AuditEvent): void {
+    const { action, status, error, target, address } = event;
+    const common = [action, status, error, target];
+    const { user, actor, client } = event.by;
+    this._buffer.refuse(
+      event,
+      JSON.stringify([...common, user, actor, client, address]),
+      JSON.stringify(common),
+    );
   }
 
   /** Records a call that was refused, equal ones as one event with a count. */
@@ -288,13 +355,7 @@ class AuditImpl implements Audit {
         ...(name === undefined ? {} : { error: name }),
       },
     );
-    const common = [status, name, target];
-    const { user, actor, client } = event.by;
-    this._buffer.refuse(
-      event,
-      JSON.stringify([...common, user, actor, client, event.address]),
-      JSON.stringify(common),
-    );
+    this._fold(event);
   }
 
   private _event(input: AuditInput, extra: AuditExtra): AuditEvent {
@@ -325,8 +386,13 @@ class AuditImpl implements Audit {
       ...(userId === undefined ? {} : { user: userId }),
       ...(actorId === undefined ? {} : { actor: actorId }),
       ...(clientId === undefined ? {} : { client: clientId }),
-      ...(sessionId === undefined ? {} : { session: sessionId }),
+      ...(sessionId === undefined ? {} : { session: this._digest(sessionId) }),
     };
+  }
+
+  /** Whoever has the id of a cookie session is its user, so an event tells only a digest of it. */
+  private _digest(sessionId: string): string {
+    return createHash('sha256').update(sessionId).digest('base64url').slice(0, 22);
   }
 
   private _wrap(events: readonly AuditEvent[]): AuditRecorded {

@@ -9,7 +9,10 @@ export interface AuditBy {
   readonly actor?: string;
   /** The client the token was issued to. */
   readonly client?: string;
-  /** The session of the token. */
+  /**
+   * A digest of the session (SHA-256, 22 characters): the events of one session have the same one,
+   * and nobody can use it to be the user.
+   */
   readonly session?: string;
 }
 

@@ -1,8 +1,16 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, onTestFinished, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import type { BaseError } from '@leyyo/core';
-import { asl, CALL_REQUEST, ConfigValueError, HandlerContext, type CallRequest } from '@leyyo/core';
+import {
+  asl,
+  auditSignal,
+  type AuditSignalEvent,
+  CALL_REQUEST,
+  ConfigValueError,
+  HandlerContext,
+  type CallRequest,
+} from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import {
   HTTP_REQUEST,
@@ -233,6 +241,30 @@ describe('passportSignIn.authenticate', () => {
         return true;
       });
     }
+  });
+
+  test('[security-t418] an audit trail is told a sign-in that failed, not one that only named the user', async () => {
+    const told: AuditSignalEvent[] = [];
+    onTestFinished(auditSignal.listen({ name: 'test', report: (e) => told.push(e) }));
+    passportSignIn.use(
+      'known',
+      strategyOf(function (this: Record<string, (...a: unknown[]) => void>) {
+        this['success']?.({ id: 'u-1' });
+      }),
+    );
+    passportSignIn.use(
+      'denied',
+      strategyOf(function (this: Record<string, (...a: unknown[]) => void>) {
+        this['fail']?.({ message: 'no' }, 401);
+      }),
+    );
+    await signIn('known');
+    assert.deepEqual(told, []);
+    await assert.rejects(signIn('denied'), (e: unknown) => {
+      const target = 'passport.denied';
+      assert.deepEqual(told, [{ action: 'user.sign-in', kind: 'sign-in', target, error: e }]);
+      return true;
+    });
   });
 
   test('[security-t276] a strategy that never ends is a 502 after timeoutMs; a second action is ignored', async () => {
