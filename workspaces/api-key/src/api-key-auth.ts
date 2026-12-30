@@ -6,7 +6,7 @@ import {
   type CallRequest,
   type HandlerContext,
 } from '@leyyo/core';
-import { caller, CallerSettings } from '@leyyo/caller';
+import { callerWriter, CallerSettings } from '@leyyo/caller';
 import { CredentialsInvalidError, type AuthScheme } from '@leyyo/security';
 import { ApiKeyAuthConfig } from './config/api-key-auth.config.ts';
 import { FQN } from './leyyo/namespace.ts';
@@ -19,6 +19,8 @@ export interface ApiKeyIdentity {
   readonly clientId: string;
   /** The user the key acts for, if any; written to `caller.userId` and `sub`. */
   readonly userId?: string;
+  /** The organization (tenant) of the key, if any; written to `caller.tenantId`. */
+  readonly tenantId?: string;
   /** The claims the rules read. */
   readonly claims?: Readonly<Record<string, unknown>>;
 }
@@ -177,10 +179,13 @@ class ApiKeyAuthImpl implements ApiKeyAuth {
         ...(identity.userId === undefined ? {} : { sub: identity.userId }),
       },
     );
-    caller.set('clientId', identity.clientId);
-    if (identity.userId !== undefined) {
-      caller.set('userId', identity.userId);
-    }
+    // Also what the key does not say: nothing of a credential before it stays (security-t421).
+    callerWriter.identify({
+      clientId: identity.clientId,
+      userId: identity.userId,
+      actorId: undefined,
+      tenantId: identity.tenantId,
+    });
   }
 }
 

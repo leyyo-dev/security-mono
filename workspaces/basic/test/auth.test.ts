@@ -12,7 +12,7 @@ import {
   registry,
   UnauthorizedError,
 } from '@leyyo/core';
-import { caller } from '@leyyo/caller';
+import { caller, callerWriter } from '@leyyo/caller';
 import {
   Authenticate,
   CredentialsInvalidError,
@@ -28,7 +28,11 @@ class Probe {
 }
 
 const verify: BasicVerifier = (user, password) =>
-  user === 'ada' && password === 'p:ss' ? { userId: 'u-ada' } : undefined;
+  user === 'ada' && password === 'p:ss'
+    ? { userId: 'u-ada' }
+    : user === 'bob' && password === 'pw'
+      ? { userId: 'u-bob', tenantId: 'acme' }
+      : undefined;
 
 const plain = PlainSecurityProvider.create()
   .security({ schemes: { basic: basicAuth.scheme(verify) } })
@@ -38,8 +42,9 @@ function basic(text: string): string {
   return `Basic ${Buffer.from(text).toString('base64')}`;
 }
 
-async function authenticate(headers: Record<string, string>, isTls?: boolean) {
+async function authenticate(headers: Record<string, string>, isTls?: boolean, before?: () => void) {
   return asl.run('http', async () => {
+    before?.();
     const ctx = new HandlerContext({
       context: 'http',
       host: Probe,
@@ -61,12 +66,27 @@ async function authenticate(headers: Record<string, string>, isTls?: boolean) {
       ok,
       scheme: ctx.find(AUTH_SCHEME),
       claims: ctx.find(AUTH_CLAIMS),
+      clientId: caller.clientId,
+      actorId: caller.actorId,
+      tenantId: caller.tenantId,
       userId: caller.userId,
     };
   });
 }
 
 describe('the basic scheme', () => {
+  test('[security-t422] the tenant of the verifier is written, and nothing of a credential before it stays', async () => {
+    const seen = await authenticate({ authorization: basic('bob:pw') }, true, () => {
+      callerWriter.identify({ clientId: 'c1', actorId: 'a1', tenantId: 'globex' });
+    });
+    testMatch.like(seen, {
+      userId: 'u-bob',
+      clientId: undefined,
+      actorId: undefined,
+      tenantId: 'acme',
+    });
+  });
+
   test('[security-t133] a right user and password write the user; the password may hold a colon', async () => {
     testMatch.like(await authenticate({ authorization: basic('ada:p:ss') }), {
       ok: true,

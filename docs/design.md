@@ -170,6 +170,17 @@ a missing claim clears the field when the context holds one (`caller.set(name, u
 leaves it unset in a fresh call. A refused renewal closes the connection (websocket-mono, same
 finding). Test: security-t219.
 
+## The tenant of a call (caller-507, 2026-12-30)
+
+`caller.tenantId` is the one place of the organization a call belongs to. It is written only from a
+verified credential: the claim named by `SECURITY_JWT_TENANT_CLAIM`, or `tenantId` of the verifier's
+answer of `api-key` and `basic`; never from a header. The setting is empty by default, because each
+identity provider names the claim its own way and a wrong guess would split or mix organizations in
+silence. A claim that is no single text refuses the token instead of counting as none: the calls
+without a tenant share one scope. All three schemes write the identity through
+`callerWriter.identify`, which clears what the credential does not say. With no claim named the
+`jwt` scheme leaves the field alone, for an application that writes it itself.
+
 ## The params of `KeySetUnavailableError` (security-202, 2026-12-14)
 
 `jwksUrl`, `kid` and `status` stay public params. Every transport answers a 5xx whose class is not

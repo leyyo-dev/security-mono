@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-basic",
-  "version": "2.0.22",
+  "version": "2.0.23",
   "description": "The Basic scheme of the Leyyo security: a user and a password in Authorization: Basic, verified by the application",
   "keywords": [
     "leyyo",
@@ -58,12 +58,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/caller": "^2.0.23",
+    "@leyyo/caller": "^2.0.26",
     "@leyyo/core": "^2.0.322",
     "@leyyo/security": "^2.0.44"
   },
   "devDependencies": {
-    "@leyyo/caller": "^2.0.23",
+    "@leyyo/caller": "^2.0.26",
     "@leyyo/core": "^2.0.322",
     "@leyyo/security": "*"
   }

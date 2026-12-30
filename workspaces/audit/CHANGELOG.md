@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2 (2026-12-30)
+
+security: the tenant of the call from a verified claim (SECURITY_JWT_TENANT_CLAIM) or the verifier of a key or a password; audit events name it (caller-507)
+
 ## 2.0.1 (2026-12-30)
 
 audit: sign-ins, sign-outs and settings changed from the hub are recorded; an event tells a digest of the session, never its id; passport tells refused sign-ins (security-395)

@@ -125,20 +125,20 @@ itself: `audit.record({ action: 'user.sign-in', kind: 'sign-in', outcome: 'refus
 
 ## The event
 
-| Field                  | What                                                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `id`                   | a UUID; a receiver keeps one of each                                                                            |
-| `sequence`             | its number within `run` (the process); a gap is a lost event                                                    |
-| `action`, `outcome`    | what, and how it ended: `started`, `succeeded`, `failed`, `refused`                                             |
-| `kind`                 | the sort of work, for a receiver to map: `read`, `update`, `export`, `reveal`, `access`, ... (`AuditKindItems`) |
-| `at`                   | when, ISO 8601 in UTC                                                                                           |
-| `by`                   | `{ user, actor, client, session }` of `caller`; `actor` acts for the user, `session` is a digest, never the id  |
-| `address`              | the address of the call (`caller.ip`)                                                                           |
-| `records`, `fields`    | the records and the names of the fields                                                                         |
-| `permission`, `reason` | by which permission, and why                                                                                    |
-| `context`, `target`    | the kind of the call and `Class.member`                                                                         |
-| `error`, `status`      | the name of the error and the status of a refusal                                                               |
-| `correlationId`        | the id of the call                                                                                              |
+| Field                  | What                                                                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `id`                   | a UUID; a receiver keeps one of each                                                                                   |
+| `sequence`             | its number within `run` (the process); a gap is a lost event                                                           |
+| `action`, `outcome`    | what, and how it ended: `started`, `succeeded`, `failed`, `refused`                                                    |
+| `kind`                 | the sort of work, for a receiver to map: `read`, `update`, `export`, `reveal`, `access`, ... (`AuditKindItems`)        |
+| `at`                   | when, ISO 8601 in UTC                                                                                                  |
+| `by`                   | `{ user, actor, client, tenant, session }` of `caller`; `actor` acts for the user, `session` is a digest, never the id |
+| `address`              | the address of the call (`caller.ip`)                                                                                  |
+| `records`, `fields`    | the records and the names of the fields                                                                                |
+| `permission`, `reason` | by which permission, and why                                                                                           |
+| `context`, `target`    | the kind of the call and `Class.member`                                                                                |
+| `error`, `status`      | the name of the error and the status of a refusal                                                                      |
+| `correlationId`        | the id of the call                                                                                                     |
 
 `by` and `address` are personal data: the receiver needs a retention time for them.
 

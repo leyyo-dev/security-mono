@@ -12,7 +12,7 @@ import {
   type CallRequest,
   UnauthorizedError,
 } from '@leyyo/core';
-import { caller } from '@leyyo/caller';
+import { caller, callerWriter } from '@leyyo/caller';
 import { Authenticate, CredentialsInvalidError, PlainSecurityProvider } from '@leyyo/security';
 import { apiKeyAuth, type ApiKeyVerifier } from '@leyyo/security-api-key';
 
@@ -23,7 +23,11 @@ class Probe {
 }
 
 const verify: ApiKeyVerifier = (key) =>
-  key === 'k-partner' ? { clientId: 'partner-a', userId: 'u-bot' } : undefined;
+  key === 'k-partner'
+    ? { clientId: 'partner-a', userId: 'u-bot' }
+    : key === 'k-tenant'
+      ? { clientId: 'partner-b', tenantId: 'acme' }
+      : undefined;
 
 PlainSecurityProvider.create()
   .security({ schemes: { 'api-key': apiKeyAuth.scheme(verify) } })
@@ -33,8 +37,9 @@ afterEach(() => {
   apiKeyAuth.settings.$testReset();
 });
 
-async function authenticate(given: CallRequest) {
+async function authenticate(given: CallRequest, before?: () => void) {
   return asl.run('http', async () => {
+    before?.();
     const ctx = new HandlerContext({
       context: 'http',
       host: Probe,
@@ -57,12 +62,26 @@ async function authenticate(given: CallRequest) {
       scheme: ctx.find(AUTH_SCHEME),
       claims: ctx.find(AUTH_CLAIMS),
       clientId: caller.clientId,
+      actorId: caller.actorId,
+      tenantId: caller.tenantId,
       userId: caller.userId,
     };
   });
 }
 
 describe('the api-key scheme', () => {
+  test('[security-t421] the tenant of the verifier is written, and nothing of a credential before it stays', async () => {
+    const seen = await authenticate({ headers: { 'api-key': 'k-tenant' }, query: {} }, () => {
+      callerWriter.identify({ userId: 'u1', actorId: 'a1', tenantId: 'globex' });
+    });
+    testMatch.like(seen, {
+      clientId: 'partner-b',
+      userId: undefined,
+      actorId: undefined,
+      tenantId: 'acme',
+    });
+  });
+
   test('[security-t29] a known key in the header writes the client and the user', async () => {
     testMatch.like(await authenticate({ headers: { 'api-key': 'k-partner' }, query: {} }), {
       ok: true,

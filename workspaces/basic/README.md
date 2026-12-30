@@ -75,7 +75,8 @@ class ReportController {}
 ```
 
 A right credential writes `AUTH_SCHEME` (`basic`), `AUTH_CLAIMS` (the verifier's `claims`, else
-`{ sub: userId }`) and `caller.userId`. A wrong or malformed one fails with
+`{ sub: userId }`) and `caller.userId`, with `tenantId` of the verifier
+`caller.tenantId`; nothing of a credential before it stays (security-t422). A wrong or malformed one fails with
 `CredentialsInvalidError` of `@leyyo/security` (401); the password is never kept or logged (security-t229).
 Every 401 of `@Authenticate` that tried `basic` (no credential, or a refused one) asks with
 `WWW-Authenticate: Basic realm="api", charset="UTF-8"` (RFC 7617 2), among the challenges of the

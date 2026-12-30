@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/security-audit",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "The audit events of the Leyyo platform: who did what to which record and how it ended, handed over one way to the receivers of the application",
   "keywords": [
     "leyyo",
@@ -63,12 +63,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/caller": "^2.0.23",
+    "@leyyo/caller": "^2.0.26",
     "@leyyo/core": "^2.0.327",
     "@leyyo/outbox": "^2.0.19"
   },
   "devDependencies": {
-    "@leyyo/caller": "^2.0.23",
+    "@leyyo/caller": "^2.0.26",
     "@leyyo/core": "^2.0.327",
     "@leyyo/outbox": "^2.0.19"
   },

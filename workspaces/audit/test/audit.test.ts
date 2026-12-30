@@ -129,6 +129,7 @@ const asUser = <R>(work: () => R, userId = 'u-1'): R =>
   asl.run('http', () => {
     caller.set('userId', userId);
     caller.set('clientId', 'web');
+    caller.set('tenantId', 'acme');
     caller.set('ip', '10.1.2.3');
     return work();
   });
@@ -160,7 +161,7 @@ describe('audit events', () => {
       {
         action: 'order.cancel',
         outcome: 'succeeded',
-        by: { user: 'u-1', client: 'web' },
+        by: { user: 'u-1', client: 'web', tenant: 'acme' },
         address: '10.1.2.3',
         context: 'http',
         records: [{ entity: 'shop.Order', id: 'o-1' }],

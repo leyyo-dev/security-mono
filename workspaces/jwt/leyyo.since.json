@@ -13,6 +13,7 @@
   "leyyo.security.JwtAuthConfig.jwksUrl": "2.0.0",
   "leyyo.security.JwtAuthConfig.scheme": "2.0.0",
   "leyyo.security.JwtAuthConfig.secret": "2.0.0",
+  "leyyo.security.JwtAuthConfig.tenantClaim": "2.0.0",
   "leyyo.security.JwtAuthConfig.types": "2.0.0",
   "leyyo.security.KeySetUnavailableError": "2.0.0",
   "leyyo.security.TokenExpiredError": "2.0.0",

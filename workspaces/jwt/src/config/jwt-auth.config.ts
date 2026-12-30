@@ -71,4 +71,11 @@ export class JwtAuthConfig {
    */
   @Field('string')
   groupsClaim = '';
+  /**
+   * The claim of the organization (tenant) written to `caller.tenantId`: `org_id` (Auth0, WorkOS),
+   * `tid` (Entra ID), `organization` (Keycloak); empty by default: the token says none. A text, or
+   * a list of one; a token whose claim is anything else, such as two organizations, is refused.
+   */
+  @Field('string')
+  tenantClaim = '';
 }

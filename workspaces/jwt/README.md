@@ -119,6 +119,7 @@ A call with a verified `Authorization: Bearer <token>` gets:
 | `caller.clientId`  | `azp`, else `client_id`                                    |
 | `caller.sessionId` | `sid`                                                      |
 | `caller.actorId`   | `act.sub` (RFC 8693): who acts for the user, personal data |
+| `caller.tenantId`  | only when `SECURITY_JWT_TENANT_CLAIM` names a claim        |
 
 Every verified token writes all of them: a claim the token lacks clears the field, so a renewed
 token (a second `auth` message of a WebSocket connection, verified in the context of the first)
@@ -227,6 +228,15 @@ after the config is loaded.
 | `SECURITY_JWT_TYPES`                   | `at+jwt`        | accepted `typ` (RFC 9068), `application/` optional; empty: any                                                          |
 | `SECURITY_JWT_CLOCK_TOLERANCE_SECONDS` | `5`             | clock difference allowed for `exp`, `nbf` and `iat`                                                                     |
 | `SECURITY_JWT_GROUPS_CLAIM`            | empty           | the claim of the user groups (the group rules then need no `@LoadPermissions`); empty: groups come with the permissions |
+| `SECURITY_JWT_TENANT_CLAIM`            | empty           | the claim of the organization (tenant), written to `caller.tenantId`; empty: the token says none                        |
+
+A service of several organizations names the claim of the organization: `org_id` (Auth0, WorkOS),
+`tid` (Entra ID), `organization` (Keycloak). Its value is a text, or a list of one text; a token
+whose claim is anything else, such as a user's two organizations at once, is refused with
+`TokenInvalidError` (401), since a call taken as one without a tenant would share the kept answers
+of the calls that have none (security-t420). `@leyyo/caller-cache` and `@leyyo/caller-idempotency`
+read `caller.tenantId` without any wiring, the audit events name it, and repositories take it with
+`entityContext.use({ isolation: { tenant: () => caller.tenantId } })`.
 
 In code: `.jwt({ issuers: ['https://id.leyyo.dev'] })` of the setup; code wins over the
 environment. `provider.get(JwtSecurityProvider).verify(token)` verifies a token outside a call

@@ -1,5 +1,4 @@
 import {
-  asl,
   AUTH_CLAIMS,
   AUTH_TOKEN,
   CALL_REQUEST,
@@ -20,7 +19,7 @@ import {
   type AuthScheme,
   type SecuritySetupOptions,
 } from '@leyyo/security';
-import { caller, CallerSettings } from '@leyyo/caller';
+import { callerWriter, CallerSettings } from '@leyyo/caller';
 import * as jose from 'jose';
 import {
   errors,
@@ -93,8 +92,8 @@ export class JwtSecuritySetup<
  * The security provider with the `jwt` scheme (jose): `@Authenticate` verifies the caller's token
  * (a key set of the identity provider or a shared secret, issuers, audiences, ...) and writes
  * `AUTH_CLAIMS`, `AUTH_TOKEN`, `GROUPS` and `caller.userId`, `caller.clientId`,
- * `caller.sessionId`, `caller.actorId`. Calls without the header get 401. The provider of a
- * product extends it and answers the IAM questions (`loadPermissions`, ...):
+ * `caller.sessionId`, `caller.actorId` and, with `tenantClaim`, `caller.tenantId`. Calls without
+ * the header get 401. The provider of a product extends it and answers the IAM questions (`loadPermissions`, ...):
  * `JwtSecurityProvider.create().jwt({ issuers: [...] }).security({ defaultSchemes: ['jwt'] }).attach()`.
  */
 export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
@@ -264,6 +263,7 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
   private async _authenticate(token: string, ctx: HandlerContext): Promise<void> {
     const settings = this._required();
     const claims = await this.verify(token);
+    const tenantId = this._tenantOf(claims, settings.tenantClaim);
     ctx.set(AUTH_CLAIMS, claims);
     ctx.set(AUTH_TOKEN, token);
     // Groups come with the permissions by default; a token's groups only when the claim is named.
@@ -271,26 +271,32 @@ export class JwtSecurityProvider extends SecurityProvider<typeof jose> {
       ctx.set(GROUPS, claimTexts.of(claims[settings.groupsClaim]));
     }
     // Every field of the token, also the ones it lacks: a renewed token (a second `auth` of a
-    // WebSocket connection, in the context of the first) never keeps a session, an actor or a user
-    // of the token before it (finding 12b-38).
-    const fields = [
-      ['userId', caller.tokens.userId, this._text(claims.sub)],
-      [
-        'clientId',
-        caller.tokens.clientId,
-        this._text(claims['azp']) ?? this._text(claims['client_id']),
-      ],
-      ['sessionId', caller.tokens.sessionId, this._text(claims['sid'])],
-      ['actorId', caller.tokens.actorId, this._actorOf(claims['act'])],
-    ] as const;
-    for (const [name, token, value] of fields) {
-      if (value !== undefined) {
-        caller.set(name, value);
-      } else if (asl.find(token) !== undefined) {
-        // The rule set takes no `undefined`; the value of the token before is cleared.
-        asl.set<unknown>(token, undefined);
-      }
+    // WebSocket connection, in the context of the first) never keeps a session, an actor, a tenant
+    // or a user of the token before it (finding 12b-38).
+    callerWriter.identify({
+      userId: this._text(claims.sub),
+      clientId: this._text(claims['azp']) ?? this._text(claims['client_id']),
+      sessionId: this._text(claims['sid']),
+      actorId: this._actorOf(claims['act']),
+      // Without a claim named, the application may write the tenant itself; it is left alone.
+      ...(settings.tenantClaim === '' ? {} : { tenantId }),
+    });
+  }
+
+  /**
+   * The organization of a token: `undefined` without the claim. One that is no single text is
+   * refused: taken as none, the call would share the answers of the calls without a tenant.
+   */
+  private _tenantOf(claims: JWTPayload, name: string): string | undefined {
+    const claim = name === '' ? undefined : claims[name];
+    if (claim === undefined || claim === null) {
+      return undefined;
     }
+    const tenant = this._text(Array.isArray(claim) && claim.length === 1 ? claim[0] : claim);
+    if (tenant === undefined) {
+      throw new TokenInvalidError('Token does not name one tenant', { claim: name });
+    }
+    return tenant;
   }
 
   /** The `typ` header is one of `types`, compared without `application/` and case. */

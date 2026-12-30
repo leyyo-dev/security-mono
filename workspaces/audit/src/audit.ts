@@ -381,11 +381,12 @@ class AuditImpl implements Audit {
   }
 
   private _by(): AuditBy {
-    const { userId, actorId, clientId, sessionId } = caller;
+    const { userId, actorId, clientId, tenantId, sessionId } = caller;
     return {
       ...(userId === undefined ? {} : { user: userId }),
       ...(actorId === undefined ? {} : { actor: actorId }),
       ...(clientId === undefined ? {} : { client: clientId }),
+      ...(tenantId === undefined ? {} : { tenant: tenantId }),
       ...(sessionId === undefined ? {} : { session: this._digest(sessionId) }),
     };
   }

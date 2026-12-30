@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.32 (2026-12-30)
+
+security: the tenant of the call from a verified claim (SECURITY_JWT_TENANT_CLAIM) or the verifier of a key or a password; audit events name it (caller-507)
+
 ## 2.0.31 (2026-12-28)
 
 leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

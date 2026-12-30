@@ -8,7 +8,7 @@ import {
   requestTls,
   type HandlerContext,
 } from '@leyyo/core';
-import { caller, CallerSettings } from '@leyyo/caller';
+import { callerWriter, CallerSettings } from '@leyyo/caller';
 import {
   CredentialsInvalidError,
   PlainTextCredentialsError,
@@ -21,6 +21,8 @@ import { FQN } from './leyyo/namespace.ts';
 export interface BasicIdentity {
   /** The user; written to `caller.userId` and, without `claims`, to `sub`. */
   readonly userId: string;
+  /** The organization (tenant) of the user, if any; written to `caller.tenantId`. */
+  readonly tenantId?: string;
   /** The claims the rules read (`@HasRole` needs `@LoadPermissions`, these are claims only). */
   readonly claims?: Readonly<Record<string, unknown>>;
 }
@@ -136,7 +138,13 @@ class BasicAuthImpl implements BasicAuth {
       throw new CredentialsInvalidError();
     }
     ctx.set(AUTH_CLAIMS, identity.claims ?? { sub: identity.userId });
-    caller.set('userId', identity.userId);
+    // Also what the user does not say: nothing of a credential before it stays (security-t422).
+    callerWriter.identify({
+      userId: identity.userId,
+      clientId: undefined,
+      actorId: undefined,
+      tenantId: identity.tenantId,
+    });
   }
 }
 

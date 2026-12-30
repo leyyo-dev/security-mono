@@ -79,6 +79,7 @@ async function authenticate(
   clientId: string | undefined;
   sessionId: string | undefined;
   actorId: string | undefined;
+  tenantId: string | undefined;
 }> {
   return asl.run(kind, async () => {
     const ctx = new HandlerContext({
@@ -110,6 +111,7 @@ async function authenticate(
       clientId: caller.clientId,
       sessionId: caller.sessionId,
       actorId: caller.actorId,
+      tenantId: caller.tenantId,
     };
   });
 }
@@ -356,6 +358,43 @@ describe('@Authenticate', () => {
       'sales',
       'hr',
     ]);
+  });
+
+  test('[security-t420] the tenant comes from the claim that is named; a claim that is no single text is refused', async () => {
+    const bearer = async (claims: Record<string, unknown>): ReturnType<typeof authenticate> =>
+      authenticate({
+        headers: { authorization: `Bearer ${await hs256({ sub: 'u1', ...claims })}` },
+      });
+    jwtAuth.settings.configure({ ...TRUST, secret: SECRET });
+    assert.equal((await bearer({ org_id: 'acme' })).tenantId, undefined);
+    jwtAuth.settings.configure({ ...TRUST, secret: SECRET, tenantClaim: 'org_id' });
+    assert.equal((await bearer({ org_id: 'acme' })).tenantId, 'acme');
+    assert.equal((await bearer({ org_id: ['acme'] })).tenantId, 'acme');
+    assert.equal((await bearer({})).tenantId, undefined);
+    for (const wrong of [['acme', 'globex'], [], { acme: {} }, 7, '']) {
+      await assert.rejects(bearer({ org_id: wrong }), TokenInvalidError);
+    }
+  });
+
+  test('[security-t423] a renewed token without the tenant claim clears the tenant of the one before', async () => {
+    jwtAuth.settings.configure({ ...TRUST, secret: SECRET, tenantClaim: 'org_id' });
+    const tokens = [await hs256({ sub: 'u1', org_id: 'acme' }), await hs256({ sub: 'u1' })];
+    const seen = await asl.run('ws', async () => {
+      const tenants: (string | undefined)[] = [];
+      for (const token of tokens) {
+        const ctx = new HandlerContext({
+          context: 'ws',
+          host: Probe,
+          member: 'probe',
+          raw: undefined,
+        });
+        ctx.setLocal(CALL_REQUEST, { query: {}, headers: { authorization: `Bearer ${token}` } });
+        await registry.get(Authenticate).invoke(ctx, undefined);
+        tenants.push(caller.tenantId);
+      }
+      return tenants;
+    });
+    testMatch.same(seen, ['acme', undefined]);
   });
 
   test('[security-t232] the permissions and roles never come from the token, its groups only when their claim is named', async () => {

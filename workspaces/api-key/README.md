@@ -75,7 +75,9 @@ class FeedController {}
 ```
 
 A known key writes `AUTH_SCHEME` (`api-key`), `AUTH_CLAIMS` (the verifier's `claims`, else `azp`
-and, with a user, `sub`), `caller.clientId` and `caller.userId`. An unknown, revoked or expired key
+and, with a user, `sub`), `caller.clientId`, `caller.userId` and
+`caller.tenantId` (`{ clientId, userId, tenantId }` of the verifier); one it does not answer is
+cleared, so nothing of a credential before it stays (security-t421). An unknown, revoked or expired key
 fails with `CredentialsInvalidError` of `@leyyo/security` (401); the key is never kept or logged (security-t228).
 API keys have no standard `WWW-Authenticate` challenge, so the scheme adds none to a 401; the
 challenges of the other schemes the route tried are still sent.
