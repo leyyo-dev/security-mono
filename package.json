@@ -26,7 +26,8 @@
     "workspaces/jwt",
     "workspaces/basic",
     "workspaces/api-key",
-    "workspaces/passport"
+    "workspaces/passport",
+    "workspaces/audit"
   ],
   "engines": {
     "node": ">=24"

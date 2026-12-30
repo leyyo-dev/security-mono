@@ -1,0 +1,6 @@
+{
+  "leyyo.security.AuditConfig": "2.0.0",
+  "leyyo.security.AuditConfig.address": "2.0.0",
+  "leyyo.security.AuditConfig.maxWaiting": "2.0.0",
+  "leyyo.security.AuditUnavailableError": "2.0.0"
+}
